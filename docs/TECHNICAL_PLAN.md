@@ -25,7 +25,7 @@
 | Decimal | `Prisma.Decimal` (decimal.js) | Тільки для кількостей інгредієнтів, не для грошей |
 | Drag & drop меню | dnd-kit | Лише desktop; на телефоні — дія «Перенести» |
 | Тести | Vitest (unit, integration), Playwright (e2e) | |
-| Автентифікація | Auth.js (Credentials, один користувач) | Див. §8, відкрите рішення TD-1 |
+| Автентифікація | Auth.js v5 (Credentials, один користувач) + argon2id (`@node-rs/argon2`) | Див. §8, [ADR 0003](decisions/0003-auth-credentials-argon2id.md) |
 | PWA | Web App Manifest + Service Worker (Serwist або власний SW) | P1, тиждень 16 |
 | AI | Claude API (офіційний TypeScript SDK `@anthropic-ai/sdk`) | Опційно, P1 |
 | Якість коду | ESLint, Prettier, `tsc --noEmit` | |
@@ -114,7 +114,7 @@ LifeHub/
 │  │  ├─ result/                 # ActionResult, типи помилок
 │  │  ├─ lib/                    # дрібні утиліти без бізнес-логіки (cn для класів Tailwind)
 │  │  └─ ui/                     # shadcn/ui і спільні компоненти (MoneyInput, DatePicker…)
-│  └─ middleware.ts              # редірект на /login без сесії
+│  └─ proxy.ts                   # Next.js 16 (колишній middleware.ts): редірект на /login без сесії
 ├─ tests/
 │  ├─ integration/               # сервіси з тестовою БД
 │  └─ e2e/                       # Playwright
@@ -268,15 +268,15 @@ Prisma не описує CHECK-обмеження, тому вони додаю�
 
 - Кожна зміна схеми — окрема міграція з осмисленою назвою; міграції не редагуються після застосування.
 - `seed.ts` (ідемпотентний): користувач (пароль з env), стартові категорії доходів і витрат українською, категорії продуктів, категорії рецептів.
-- Тестова БД — окрема гілка Neon `test` (`TEST_DATABASE_URL`, ADR 0002), очищається перед кожним integration-тестовим файлом. Налаштування Vitest (день 4) підставляє `process.env.DATABASE_URL = process.env.TEST_DATABASE_URL` до першого звернення до `db` і застосовує міграції до гілки `test` (`migrate deploy` з тим самим підставленим URL).
+- Тестова БД — окрема гілка Neon `test` (`TEST_DATABASE_URL`, ADR 0002), очищається перед кожним integration-тестом (`tests/integration/reset-database.ts`). Налаштування Vitest (проєкт `integration` у `vitest.config.mts`, зроблено на дні 5) підставляє `process.env.DATABASE_URL = process.env.TEST_DATABASE_URL` до першого звернення до `db` і застосовує міграції до гілки `test` (`migrate deploy` з тим самим підставленим URL).
 - Команди: `db:migrate` (`migrate dev` — нова міграція), `db:deploy` (`migrate deploy`), `db:reset` (`migrate reset` — лише dev/test), `db:status`, `db:generate`, `db:studio`. Prisma 7 не генерує клієнт автоматично — це робить `postinstall`/`db:generate`.
 
 ## 8. Authentication and Data Security
 
-- **Один користувач.** Auth.js з Credentials-провайдером; хеш пароля (argon2id або bcrypt) у таблиці `User`; початковий користувач — з сиду за змінними середовища. Реєстрації немає.
-- **Сесія:** httpOnly, Secure, SameSite=Lax cookie.
-- **Захист:** `middleware.ts` перенаправляє на `/login`; **кожна Server Action і Route Handler додатково перевіряє сесію** (middleware не єдиний бар'єр).
-- **Обмеження спроб входу:** затримка/блокування після 5 невдалих спроб за 15 хв (лічильник у БД).
+- **Один користувач** ([ADR 0003](decisions/0003-auth-credentials-argon2id.md)). Auth.js v5 з Credentials-провайдером; хеш пароля argon2id у таблиці `User`; початковий користувач — ідемпотентний сид (`npm run db:seed`) зі змінних `AUTH_USER_EMAIL` / `AUTH_USER_PASSWORD`. Реєстрації немає; сид не створює другого користувача.
+- **Сесія:** зашифрований JWT (Auth.js, `AUTH_SECRET`) у cookie httpOnly, SameSite=Lax, на HTTPS — Secure; термін 30 днів від останньої активності.
+- **Захист:** `src/proxy.ts` (Next.js 16, колишній `middleware.ts`) перенаправляє сторінки на `/login?from=…`, а `/api/*` без сесії отримує 401; **кожна Server Action і Route Handler додатково перевіряє сесію** guard'ом із `shared/auth`: `requireUser()` (без сесії — редірект на `/login`) або `getCurrentUser()` (для Route Handlers: `null` → 401); обидва перевіряють, що користувач сесії існує в БД, тож сесія видаленого користувача недійсна. Layout застосунку теж викликає `requireUser()`. Єдина action без guard — вхід.
+- **Обмеження спроб входу:** після 5 невдалих спроб за 15 хв вхід для цього email блокується, доки найстаріші невдачі не вийдуть за межі вікна (таблиця `LoginAttempt`, лише невдачі; успіх очищує; спроби одного email серіалізуються advisory lock'ом, щоб паралельні запити не обходили ліміт). Повідомлення не розрізняє «немає користувача» і «хибний пароль».
 - **Секрети** (`DATABASE_URL`, `AUTH_SECRET`, `ANTHROPIC_API_KEY`, ключі сховища) — тільки в змінних середовища на сервері; `.env*` у `.gitignore`; `.env.example` без значень.
 - **Ввід:** усе через Zod; SQL — лише через Prisma або параметризований `$queryRaw`.
 - **Файли:** перевірка MIME і розміру (фото ≤ 5 МБ, документи ≤ 10 МБ); випадкові ключі файлів; доступ до файлів подорожей — лише після автентифікації.
@@ -413,7 +413,7 @@ Prisma не описує CHECK-обмеження, тому вони додаю�
 
 | # | Рішення | За замовчуванням | Коли вирішити |
 |---|---|---|---|
-| TD-1 | Спосіб входу: Auth.js Credentials, passkey чи magic link | Auth.js Credentials + argon2id | Тиждень 1, день 5 |
+| TD-1 | Спосіб входу: Auth.js Credentials, passkey чи magic link | **Вирішено:** Auth.js v5 Credentials + argon2id — [ADR 0003](decisions/0003-auth-credentials-argon2id.md) | ✅ День 5 |
 | TD-2 | Хостинг: Vercel + Neon чи VPS + Docker | Vercel + Neon (EU) | До тижня 15 |
 | TD-3 | Сховище файлів (фото рецептів, документи подорожей) | Vercel Blob або S3-сумісне; локально — диск | Тиждень 9, день 62 |
 | TD-4 | Service Worker: Serwist чи власний | Serwist | Тиждень 16 |

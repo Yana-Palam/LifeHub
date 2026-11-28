@@ -2,6 +2,7 @@ import { ChevronRight } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 
+import { LogoutButton } from "@/shared/ui/logout-button";
 import { MORE_ITEMS } from "@/shared/ui/nav-items";
 import { PageHeader } from "@/shared/ui/page-header";
 import { ThemeSwitcher } from "@/shared/ui/theme-switcher";
@@ -54,6 +55,9 @@ export default function MorePage() {
           <div className="flex flex-col gap-3 rounded-card bg-card p-4 text-card-foreground shadow-card dark:border">
             <p className="font-bold">Тема оформлення</p>
             <ThemeSwitcher />
+          </div>
+          <div className="overflow-hidden rounded-card bg-card text-card-foreground shadow-card dark:border">
+            <LogoutButton variant="row" />
           </div>
         </section>
       </div>
