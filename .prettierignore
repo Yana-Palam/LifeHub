@@ -3,6 +3,9 @@ node_modules
 out
 build
 coverage
+test-results
+playwright-report
+blob-report
 package-lock.json
 next-env.d.ts
 # Документація і макети форматуються вручну

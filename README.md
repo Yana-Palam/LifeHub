@@ -57,6 +57,7 @@
 | `npm run test` | Vitest: unit-тести (`src/**/*.test.ts`) і integration-тести (`tests/integration`, гілка `test`) |
 | `npm run test:unit` | Лише unit-тести — без бази даних і `TEST_DATABASE_URL` |
 | `npm run test:watch` | Vitest у режимі спостереження |
+| `npm run test:e2e` | E2E-тести Playwright (Chromium, desktop 1280 px і телефон 375 px) на гілці `test` |
 | `npm run db:generate` | Згенерувати Prisma Client у `src/generated/prisma` (також виконується після `npm ci`) |
 | `npm run db:migrate -- --name <назва>` | Створити й застосувати нову міграцію після зміни `prisma/schema.prisma` |
 | `npm run db:deploy` | Застосувати наявні міграції (без створення нових) |
@@ -67,4 +68,19 @@
 
 Команди `db:*` працюють з базою з `DATABASE_URL` (гілка `dev`); `TEST_DATABASE_URL` використовують лише integration-тести: перед запуском до гілки `test` застосовуються міграції, а перед кожним тестом її таблиці очищаються. Схема змінюється лише новою міграцією; застосовані міграції не редагуються.
 
-E2E-тести (`test:e2e`, Playwright) з'являться на дні 6 roadmap.
+## E2E-тести
+
+Перед першим запуском один раз встановіть браузер Playwright (Chromium, ~150 МБ):
+
+```bash
+npx playwright install chromium
+```
+
+`npm run test:e2e` сам запускає `next dev` на порту 3100 з `DATABASE_URL` = `TEST_DATABASE_URL` (гілка `test`, база розробки не зачіпається). Перед тестами `tests/e2e/global-setup.ts` застосовує міграції, очищає гілку `test` і створює користувача `e2e@lifehub.test` з випадковим паролем, згенерованим на цей прогін.
+
+Потрібні змінні в `.env`: `TEST_DATABASE_URL` і `AUTH_SECRET` (а також `DATABASE_URL` — для перевірки, що `test` і `dev` — різні бази). Окремих змінних для e2e немає. Без `TEST_DATABASE_URL` Playwright не завантажить навіть конфігурацію (`--list`, розширення VS Code) — це свідомий захист.
+
+Звіт про невдалі тести — `npx playwright show-report`. Звіт і trace (`playwright-report/`, `test-results/`) містять одноразовий пароль тестового користувача — не публікуйте їх.
+
+- Не запускайте `npm run test` (integration) і `npm run test:e2e` одночасно: обидва очищають гілку `test`.
+- Next.js не дозволяє два `next dev` в одній папці: якщо у цій папці вже працює `npm run dev`, зупиніть його перед `test:e2e`. Якщо після аварійного прогону порт 3100 зайнятий, зупиніть процес, що лишився.
