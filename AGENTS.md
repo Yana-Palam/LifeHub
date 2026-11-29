@@ -71,7 +71,7 @@ Next.js (App Router) · React · TypeScript strict · Tailwind · shadcn/ui · S
 - `domain/` — чисті функції без I/O. `repository/` — лише Prisma. Server Action: сесія → Zod → сервіс → `ActionResult`.
 - Багатокрокові зміни — в одній транзакції БД (`tx` передається між сервісами).
 - Похідні показники (баланси, факт бюджету, прогрес цілей, факт подорожі) не зберігаються — обчислюються з джерельних даних SQL-агрегаціями.
-- Кожна Server Action і Route Handler перевіряє сесію (middleware — не єдиний захист).
+- Кожна Server Action і Route Handler перевіряє сесію (`src/proxy.ts` — не єдиний захист; guard — `requireUser()` / `getCurrentUser()` із `shared/auth`).
 
 ## Гроші й фінансові дані
 

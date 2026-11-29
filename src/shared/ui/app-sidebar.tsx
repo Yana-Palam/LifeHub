@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { cn } from "@/shared/lib/utils";
+import { LogoutButton } from "@/shared/ui/logout-button";
 import { NAV_ITEMS, findActiveItem } from "@/shared/ui/nav-items";
 import { NewOperationDrawer } from "@/shared/ui/new-operation-drawer";
 import { ThemeSwitcher, ThemeSwitcherCompact } from "@/shared/ui/theme-switcher";
@@ -86,6 +87,8 @@ export function AppSidebar() {
         <ThemeSwitcher className="hidden lg:grid" />
         <ThemeSwitcherCompact className="lg:hidden" />
       </div>
+
+      <LogoutButton variant="sidebar" className="-mt-2" />
     </aside>
   );
 }

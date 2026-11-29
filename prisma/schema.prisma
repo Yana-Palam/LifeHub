@@ -22,3 +22,15 @@ model User {
   createdAt    DateTime @default(now()) @db.Timestamptz(3)
   updatedAt    DateTime @updatedAt @db.Timestamptz(3)
 }
+
+/// Невдала спроба входу — для обмеження «5 невдалих спроб за 15 хв» (TECHNICAL_PLAN §8, ADR 0003).
+/// Зберігаються лише невдачі; успішний вхід видаляє записи цього email. Без FK на User:
+/// рахуються й спроби з email, якого в базі немає.
+model LoginAttempt {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  /// Нормалізований email (trim + нижній регістр), як його ввели у формі входу.
+  email     String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([email, createdAt])
+}

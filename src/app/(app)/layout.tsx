@@ -1,8 +1,13 @@
+import { requireUser } from "@/shared/auth";
 import { AppSidebar } from "@/shared/ui/app-sidebar";
 import { BottomNav } from "@/shared/ui/bottom-nav";
 
 /** Оболонка застосунку: бічна панель (≥ 768 px) або нижня панель (< 768 px), DESIGN.md §5. */
-export default function AppLayout({ children }: LayoutProps<"/">) {
+export default async function AppLayout({ children }: LayoutProps<"/">) {
+  // Другий бар'єр після proxy (TECHNICAL_PLAN §8): без сесії — на /login.
+  // Читання сесії робить усі сторінки застосунку динамічними (ADR 0001).
+  await requireUser();
+
   return (
     <div className="min-h-dvh md:pl-[72px] lg:pl-[248px]">
       <AppSidebar />
