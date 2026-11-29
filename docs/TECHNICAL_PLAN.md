@@ -190,6 +190,7 @@ dashboard, ai ──► (читають публічні сервіси всіх
 - **Гроші:** колонки `Int` у копійках (PostgreSQL `integer`). Межа значення однієї суми — 10 000 000 ₴ (1 000 000 000 коп.) на рівні валідації; агрегати SQL повертають `bigint`, сервіс перетворює їх у `number` (безпечно до 2^53).
 - **Кількості інгредієнтів і запасів:** `Decimal(12,3)` + одиниця. Арифметика — через `Prisma.Decimal`.
 - **Дати подій** (транзакція, страва, поповнення): тип `DATE` (`@db.Date`), у коді — рядок `YYYY-MM-DD` в поясі `Europe/Kyiv`. Технічні мітки (`createdAt`, `updatedAt`) — `timestamptz`.
+- **`shared/dates`** (день 6, date-fns + `@date-fns/tz`): тип `IsoDate` (рядок `YYYY-MM-DD`, лише існуючі дати, рік 1000–9999; порівнюється як текст); `todayInKyiv()` і `toKyivDate(instant)` — дата за київським годинником незалежно від поясу сервера; `monthBounds` / `weekBounds` (пн–нд) повертають межі включно `{ start, end }`, `addDays`, `isWithinRange`; `formatDate` → `ДД.ММ.РРРР`, `parseDisplayDate` / `parseIsoDate` → `{ ok, value } | { ok: false, code, message }` з українським повідомленням; `toDbDate` / `fromDbDate` — значення `@db.Date` (`Date` опівночі UTC). Календарна арифметика ведеться в UTC, тож переходи на літній/зимовий час на межі не впливають.
 
 ## 7. Database Strategy
 
@@ -269,6 +270,7 @@ Prisma не описує CHECK-обмеження, тому вони додаю�
 - Кожна зміна схеми — окрема міграція з осмисленою назвою; міграції не редагуються після застосування.
 - `seed.ts` (ідемпотентний): користувач (пароль з env), стартові категорії доходів і витрат українською, категорії продуктів, категорії рецептів.
 - Тестова БД — окрема гілка Neon `test` (`TEST_DATABASE_URL`, ADR 0002), очищається перед кожним integration-тестом (`tests/integration/reset-database.ts`). Налаштування Vitest (проєкт `integration` у `vitest.config.mts`, зроблено на дні 5) підставляє `process.env.DATABASE_URL = process.env.TEST_DATABASE_URL` до першого звернення до `db` і застосовує міграції до гілки `test` (`migrate deploy` з тим самим підставленим URL).
+- E2E (Playwright, день 6) теж використовують гілку `test`: `playwright.config.ts` запускає `next dev` (порт 3100) з `DATABASE_URL` = `TEST_DATABASE_URL`, а `tests/e2e/global-setup.ts` в окремому процесі (`tsx`, бо Prisma Client — ESM) застосовує міграції, очищає базу й сидить користувача `e2e@lifehub.test` з випадковим паролем на кожен прогін. Integration- і e2e-тести не запускаються одночасно.
 - Команди: `db:migrate` (`migrate dev` — нова міграція), `db:deploy` (`migrate deploy`), `db:reset` (`migrate reset` — лише dev/test), `db:status`, `db:generate`, `db:studio`. Prisma 7 не генерує клієнт автоматично — це робить `postinstall`/`db:generate`.
 
 ## 8. Authentication and Data Security
@@ -346,6 +348,7 @@ Prisma не описує CHECK-обмеження, тому вони додаю�
 - Нова бізнес-логіка без unit-тесту не вважається готовою.
 - Баг у розрахунках спочатку відтворюється тестом, потім виправляється.
 - Команди (визначаються в Project Setup): `lint`, `typecheck`, `test`, `test:e2e`.
+- E2E: `tests/e2e/*.spec.ts`, Chromium, два проєкти — `desktop` (1280×800) і `mobile` (375×812, touch); `locale: uk-UA`, `timezoneId: Europe/Kyiv`; послідовно (1 worker), бо всі тести працюють з одним користувачем і однією базою. Smoke-тест входу (день 6): без сесії → `/login?from=…`, API → 401, хибний пароль, вхід із поверненням, вихід (desktop — бічна панель, телефон — «Ще»).
 
 ## 12. Deployment Strategy
 
