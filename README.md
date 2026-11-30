@@ -35,6 +35,10 @@
 
    Сид ідемпотентний: повторний запуск нічого не дублює, а змінений `AUTH_USER_PASSWORD` оновлює пароль. Реєстрації в застосунку немає ([ADR 0003](docs/decisions/0003-auth-credentials-argon2id.md)).
 
+   Після кожного `git pull` (або злиття PR) знову виконайте `npm ci` і `npm run db:deploy`: нові задачі додають залежності й міграції. Помилка на кшталт `'playwright' is not recognized` означає, що `node_modules` застаріли.
+
+   Якщо npm попереджає, що install-скрипти `prisma`, `@prisma/engines` і `esbuild` не дозволені (`allowScripts` у налаштуваннях npm), дозволяти їх не потрібно: Prisma Client генерує `postinstall` самого проєкту, а міграції, сид, тести й збірка з такими налаштуваннями перевірені з чистого клону (день 7). Якщо тести чи `npm run dev` друкують попередження node-postgres про `sslmode`, у рядку підключення в `.env` лишився `sslmode=require` — замініть на `sslmode=verify-full`.
+
 3. Запустіть сервер розробки:
 
    ```bash
@@ -49,7 +53,7 @@
 |---|---|
 | `npm run dev` | Сервер розробки |
 | `npm run build` | Продакшн-збірка |
-| `npm run start` | Запуск продакшн-збірки |
+| `npm run start` | Запуск продакшн-збірки (локально на http://localhost потрібна `AUTH_TRUST_HOST=true` у `.env`) |
 | `npm run lint` | ESLint |
 | `npm run typecheck` | Генерація типів маршрутів Next.js і перевірка TypeScript |
 | `npm run format` | Форматування коду Prettier |
@@ -59,7 +63,7 @@
 | `npm run test:watch` | Vitest у режимі спостереження |
 | `npm run test:e2e` | E2E-тести Playwright (Chromium, desktop 1280 px і телефон 375 px) на гілці `test` |
 | `npm run db:generate` | Згенерувати Prisma Client у `src/generated/prisma` (також виконується після `npm ci`) |
-| `npm run db:migrate -- --name <назва>` | Створити й застосувати нову міграцію після зміни `prisma/schema.prisma` |
+| `npm run db:migrate -- --name <назва>` | Створити й застосувати нову міграцію після зміни `prisma/schema.prisma`; Prisma 7 після цього клієнт не генерує — далі `npm run db:generate` |
 | `npm run db:deploy` | Застосувати наявні міграції (без створення нових) |
 | `npm run db:seed` | Створити/оновити єдиного користувача з `AUTH_USER_EMAIL` / `AUTH_USER_PASSWORD` (ідемпотентно) |
 | `npm run db:status` | Стан міграцій у базі |
@@ -67,6 +71,23 @@
 | `npm run db:studio` | Prisma Studio — перегляд даних у браузері |
 
 Команди `db:*` працюють з базою з `DATABASE_URL` (гілка `dev`); `TEST_DATABASE_URL` використовують лише integration-тести: перед запуском до гілки `test` застосовуються міграції, а перед кожним тестом її таблиці очищаються. Схема змінюється лише новою міграцією; застосовані міграції не редагуються.
+
+## Перевірка перед комітом
+
+`AGENTS.md` («Тестування») вимагає перед завершенням задачі `lint`, `typecheck`, `test` і `test:e2e`, якщо зачеплено сценарій. Додатково перед комітом і PR запускаємо `format:check` і `build` — повний набір:
+
+```bash
+npm run lint
+npm run typecheck
+npm run format:check
+npm run test
+npm run test:e2e
+npm run build
+```
+
+`test` і `test:e2e` працюють з гілкою `test` — запускайте їх по черзі, не одночасно (див. нижче).
+
+Для Claude Code сервер розробки описано в `.claude/launch.json` (`lifehub-dev`, порт 3000).
 
 ## E2E-тести
 

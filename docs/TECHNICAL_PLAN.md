@@ -11,7 +11,7 @@
 
 | Сфера | Технологія | Примітка |
 |---|---|---|
-| Framework | Next.js (App Router) + React | Актуальна стабільна версія на момент Project Setup |
+| Framework | Next.js (App Router) + React | Next.js 16.4 + React 19.3 (з дня 1); Tailwind 4, Vitest 5 (Node ≥ 22.12) |
 | Мова | TypeScript, `strict: true` | Без `any` у доменній логіці |
 | Стилі | Tailwind CSS | |
 | UI-компоненти | shadcn/ui (Radix) | Компоненти копіюються в `src/shared/ui` |
@@ -347,7 +347,7 @@ Prisma не описує CHECK-обмеження, тому вони додаю�
 Правила:
 - Нова бізнес-логіка без unit-тесту не вважається готовою.
 - Баг у розрахунках спочатку відтворюється тестом, потім виправляється.
-- Команди (визначаються в Project Setup): `lint`, `typecheck`, `test`, `test:e2e`.
+- Команди: `lint`, `typecheck`, `test` (`test:unit` — без БД), `test:e2e`, а також `format:check` і `build`; повний перелік і порядок перевірки — у [README.md](../README.md).
 - E2E: `tests/e2e/*.spec.ts`, Chromium, два проєкти — `desktop` (1280×800) і `mobile` (375×812, touch); `locale: uk-UA`, `timezoneId: Europe/Kyiv`; послідовно (1 worker), бо всі тести працюють з одним користувачем і однією базою. Smoke-тест входу (день 6): без сесії → `/login?from=…`, API → 401, хибний пароль, вхід із поверненням, вихід (desktop — бічна панель, телефон — «Ще»).
 
 ## 12. Deployment Strategy
@@ -423,8 +423,9 @@ Prisma не описує CHECK-обмеження, тому вони додаю�
 | TD-5 | Межі модулів: `eslint-plugin-boundaries` чи `no-restricted-imports` | `no-restricted-imports` (простіше) | Тиждень 4 |
 | TD-6 | Моніторинг помилок у продакшні (Sentry тощо) | Без зовнішнього сервісу, лише логи хостингу | Тиждень 16 |
 | TD-7 | Формат зберігання інструкції рецепта (простий текст чи список кроків) | Масив кроків (текст) | Тиждень 9 |
-| TD-9 | Next.js 16 `cacheComponents` + `partialPrefetching` (увімкнені шаблоном): лишити чи вимкнути | **Вирішено:** вимкнено, класичний динамічний рендеринг — [ADR 0001](decisions/0001-disable-cache-components.md) | ✅ День 3 |
 | TD-8 | Staging-середовище | Не потрібне для одного користувача; preview-деплої Vercel | Тиждень 15 |
+| TD-9 | Next.js 16 `cacheComponents` + `partialPrefetching` (увімкнені шаблоном): лишити чи вимкнути | **Вирішено:** вимкнено, класичний динамічний рендеринг — [ADR 0001](decisions/0001-disable-cache-components.md) | ✅ День 3 |
+| TD-10 | Керований блок «nextjs-agent-rules», який `next dev` дописує в `AGENTS.md`: прийняти в репозиторій чи вимкнути `agentRules: false` у `next.config.ts` | **Вирішено:** вимкнено (`agentRules: false` у `next.config.ts`); AGENTS.md лишається єдиним джерелом правил українською, а нагадування читати документацію Next.js з `node_modules/next/dist/docs/` — у розділі «Стек» AGENTS.md | ✅ День 7 |
 
 Рішення фіксуються як ADR у `docs/decisions/NNNN-<назва>.md` (контекст, рішення, наслідки).
 

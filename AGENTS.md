@@ -64,6 +64,8 @@ Next.js (App Router) · React · TypeScript strict · Tailwind · shadcn/ui · S
 
 Не додавай без погодження: окремий бекенд, мікросервіси, Redis, черги, GraphQL, Redux, нові великі залежності.
 
+Next.js 16 відрізняється від попередніх версій (API, назви файлів, як-от `proxy.ts` замість `middleware.ts`): перед кодом, що використовує API Next.js, читай документацію встановленої версії в `node_modules/next/dist/docs/` і зважай на позначки deprecated.
+
 ## Архітектура
 
 - Modular monolith: `src/modules/<module>/{domain,repository,services,actions,schemas,components,index.ts}`, спільне — `src/shared/` (money, units, dates, db, auth, result, ui).
