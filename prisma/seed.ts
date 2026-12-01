@@ -1,8 +1,10 @@
 // Сид LifeHub (TECHNICAL_PLAN §7.4) — ідемпотентний, запуск: `npm run db:seed`.
 // День 5: початковий користувач з AUTH_USER_EMAIL / AUTH_USER_PASSWORD.
-// Категорії й інші довідники додаються сюди у відповідних задачах roadmap (день 8+).
+// День 8: стартові категорії доходів і витрат — лише в порожню таблицю Category.
+// Інші довідники додаються сюди у відповідних задачах roadmap.
 import "dotenv/config";
 
+import { seedStarterCategories } from "../src/modules/finance";
 import { seedUser } from "../src/shared/auth/seed-user";
 import { db } from "../src/shared/db";
 
@@ -18,6 +20,13 @@ async function main() {
     password: process.env.AUTH_USER_PASSWORD,
   });
   console.log(`[seed] ${USER_MESSAGES[result]}`);
+
+  const categories = await seedStarterCategories(db);
+  console.log(
+    categories.status === "created"
+      ? `[seed] Стартові категорії створено: ${categories.count}.`
+      : `[seed] Категорії вже є (${categories.existing}) — стартовий набір не додавався.`,
+  );
 }
 
 main()

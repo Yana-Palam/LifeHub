@@ -201,8 +201,8 @@ dashboard, ai ──► (читають публічні сервіси всіх
 | Сутність | Ключові поля | Модуль |
 |---|---|---|
 | User | email, passwordHash | auth |
-| Account | name, kind (`cash`/`bank`/`savings`), openingBalance (коп.), openingDate, archivedAt | finance |
-| Category | name, kind (`income`/`expense`), parentId?, archivedAt | finance |
+| Account | name, kind (`cash`/`bank`/`savings`), openingBalance (коп., може бути < 0), openingDate (`DATE`), sortOrder, archivedAt | finance |
+| Category | name, kind (`income`/`expense`), parentId? (лише верхній рівень, той самий kind), sortOrder, archivedAt | finance |
 | **Transaction** | type (`income`/`expense`/`transfer`), amount (коп., > 0), date, accountId, toAccountId? (лише transfer), categoryId? (не для transfer), description, tripId?, purchaseId? (unique), recurringPaymentId?, occurrenceDate?, clientRequestId (unique) | finance |
 | MonthlyBudget | month (`YYYY-MM`, unique) | finance |
 | BudgetLine | budgetId, categoryId, planned (коп.); unique(budgetId, categoryId) | finance |
@@ -255,9 +255,12 @@ Prisma не описує CHECK-обмеження, тому вони додаю�
 - `type = 'transfer'` ⇒ `toAccountId IS NOT NULL AND categoryId IS NULL AND toAccountId <> accountId`.
 - `type IN ('income','expense')` ⇒ `categoryId IS NOT NULL AND toAccountId IS NULL`.
 - `Recipe.servings > 0`; `MealPlanEntry.servings >= 1`; `PantryItem.quantity >= 0`.
+- **Account, Category (день 8, міграція `accounts_categories`):** назва без пробілів по краях, не порожня, ≤ 100 символів (`*_name_check`; `btrim` прибирає лише звичайний пробіл, тож повне обрізання пробільних символів — у сервісі); `Account.openingBalance` у межах ±1 000 000 000 коп. (`MAX_AMOUNT_KOPECKS`); `Category.parentId <> id`.
+- Унікальність назв — часткові індекси з виразами (у `schema.prisma` їх немає, `prisma migrate diff` їх не чіпає): рахунок — `lower(name)` серед неархівних (`Account_name_active_key`); категорія — `(kind, COALESCE(parentId, нульовий uuid), lower(name))` серед неархівних (`Category_name_active_key`). Заархівований дублікат не заважає; однакові назви під різними батьками чи різних типів дозволені. `lower()` коректний для кирилиці (БД з провайдером `builtin`, `C.UTF-8`).
+- Ієрархія категорій (FIN-5, Q8) — тригер `Category_hierarchy_check` (CHECK не бачить інших рядків): батько — лише категорія верхнього рівня (не глибше 2 рівнів), того самого `kind`; категорію з підкатегоріями не можна зробити підкатегорією чи змінити її `kind`. Помилка — `check_violation` (SQLSTATE 23514) з українським повідомленням.
 
 Політики видалення:
-- `Account`, `Category`, `Product` з посиланнями — `RESTRICT` (лише архівування, BR-15).
+- `Account`, `Category`, `Product` з посиланнями — `RESTRICT` (лише архівування, BR-15). `Category.parentId` → `Category` — теж `RESTRICT`: батька з підкатегоріями видалити не можна.
 - `Trip` → `Transaction.tripId` — `SET NULL` (після підтвердження в UI).
 - `Transaction.purchaseId` → `Purchase` — `RESTRICT`: видалення транзакції не зачіпає покупку (вона лишається «без транзакції»), а покупку з транзакцією видалити не можна, доки транзакцію не видалено.
 - `Recipe` з `MealPlanEntry` — `RESTRICT` (лише архівування); `RecipeIngredient` — `CASCADE` з рецептом.
@@ -269,6 +272,7 @@ Prisma не описує CHECK-обмеження, тому вони додаю�
 
 - Кожна зміна схеми — окрема міграція з осмисленою назвою; міграції не редагуються після застосування.
 - `seed.ts` (ідемпотентний): користувач (пароль з env), стартові категорії доходів і витрат українською, категорії продуктів, категорії рецептів.
+- Стартові категорії (день 8, `finance`: `domain/starter-categories.ts`, `seedStarterCategories`) додаються **лише в порожню таблицю `Category`**, в одній транзакції під `pg_advisory_xact_lock` — або весь набір, або нічого. Після першого запуску категорії належать користувачеві: перейменовані чи заархівовані стартові категорії повторний сид не повертає, а нові позиції стартового набору в уже заповнену базу не додаються.
 - Тестова БД — окрема гілка Neon `test` (`TEST_DATABASE_URL`, ADR 0002), очищається перед кожним integration-тестом (`tests/integration/reset-database.ts`). Налаштування Vitest (проєкт `integration` у `vitest.config.mts`, зроблено на дні 5) підставляє `process.env.DATABASE_URL = process.env.TEST_DATABASE_URL` до першого звернення до `db` і застосовує міграції до гілки `test` (`migrate deploy` з тим самим підставленим URL).
 - E2E (Playwright, день 6) теж використовують гілку `test`: `playwright.config.ts` запускає `next dev` (порт 3100) з `DATABASE_URL` = `TEST_DATABASE_URL`, а `tests/e2e/global-setup.ts` в окремому процесі (`tsx`, бо Prisma Client — ESM) застосовує міграції, очищає базу й сидить користувача `e2e@lifehub.test` з випадковим паролем на кожен прогін. Integration- і e2e-тести не запускаються одночасно.
 - Команди: `db:migrate` (`migrate dev` — нова міграція), `db:deploy` (`migrate deploy`), `db:reset` (`migrate reset` — лише dev/test), `db:status`, `db:generate`, `db:studio`. Prisma 7 не генерує клієнт автоматично — це робить `postinstall`/`db:generate`.
