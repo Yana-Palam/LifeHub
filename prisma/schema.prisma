@@ -34,3 +34,57 @@ model LoginAttempt {
 
   @@index([email, createdAt])
 }
+
+// ── Finance: рахунки й категорії (roadmap, день 8; TECHNICAL_PLAN §7.1, §7.3) ──
+// Обмеження, яких Prisma не описує (CHECK, тригер ієрархії категорій, унікальність назв без
+// урахування регістру серед неархівних), — сирим SQL у міграції 2026…_accounts_categories.
+
+/// Тип рахунку (FIN-1): готівка, банківський, накопичувальний.
+enum AccountKind {
+  cash
+  bank
+  savings
+}
+
+/// Тип категорії (FIN-5): дохід або витрата. Підкатегорія має тип батька.
+enum CategoryKind {
+  income
+  expense
+}
+
+/// Рахунок. Баланс не зберігається — обчислюється (PRODUCT §10.2). З посиланнями — лише архівування (BR-15).
+model Account {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  /// Без пробілів по краях, 1–100 символів; унікальна серед неархівних без урахування регістру (SQL).
+  name           String
+  kind           AccountKind
+  /// Початковий баланс у копійках (A2: поле рахунку, а не транзакція). Може бути від'ємним; |x| ≤ 10 000 000 ₴.
+  openingBalance Int         @default(0)
+  /// Дата початкового балансу (Europe/Kyiv). Без значення за замовчуванням: «сьогодні» визначає сервіс.
+  openingDate    DateTime    @db.Date
+  /// Порядок у списках (менше — вище).
+  sortOrder      Int         @default(0)
+  archivedAt     DateTime?   @db.Timestamptz(3)
+  createdAt      DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime    @updatedAt @db.Timestamptz(3)
+}
+
+/// Категорія доходів або витрат, 2 рівні (FIN-5, Q8). З посиланнями — лише архівування (BR-15).
+/// Ієрархію (тип як у батька, не глибше 2 рівнів) перевіряє тригер БД.
+model Category {
+  id         String       @id @default(uuid(7)) @db.Uuid
+  /// Без пробілів по краях, 1–100 символів; унікальна серед неархівних сусідів (тип + батько) без урахування регістру (SQL).
+  name       String
+  kind       CategoryKind
+  /// Батьківська категорія верхнього рівня; null — категорія верхнього рівня.
+  parentId   String?      @db.Uuid
+  parent     Category?    @relation("CategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children   Category[]   @relation("CategoryTree")
+  /// Порядок серед сусідів (менше — вище).
+  sortOrder  Int          @default(0)
+  archivedAt DateTime?    @db.Timestamptz(3)
+  createdAt  DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime     @updatedAt @db.Timestamptz(3)
+
+  @@index([parentId])
+}
