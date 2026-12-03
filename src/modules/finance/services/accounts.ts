@@ -20,6 +20,7 @@ import {
   findAccounts,
   insertAccount,
   lockAccount,
+  restoreAccountRow,
   updateAccountRow,
   type AccountData,
 } from "../repository/account-repository";
@@ -28,6 +29,8 @@ import { accountIdSchema, accountNameSchema, type AccountInput } from "../schema
 export const ACCOUNT_ERRORS = {
   notFound: "Рахунок не знайдено",
   duplicateName: "Рахунок з такою назвою вже є",
+  restoreDuplicateName:
+    "Активний рахунок з такою назвою вже є — перейменуйте один із них і спробуйте знову",
   hasTransactions: "Рахунок має транзакції — його не можна видалити, лише архівувати",
 } as const;
 
@@ -113,6 +116,27 @@ export async function updateAccount(id: string, input: AccountInput, tx?: Tx): P
 export async function archiveAccount(id: string, tx?: Tx): Promise<Account> {
   assertAccountId(id);
   const account = await archiveAccountRow(id, new Date(), tx ?? db);
+  if (!account) throw notFound();
+  return account;
+}
+
+/**
+ * Повертає рахунок з архіву (PRODUCT Q12, день 10): він знову пропонується для нових записів.
+ * Якщо його назву вже має активний рахунок — `ConflictError` без змін (назва унікальна серед
+ * неархівних). Відновлення активного рахунку нічого не змінює. Після `ConflictError` транзакцію
+ * викликача (`tx`) далі не використовувати: порушення унікальності в PostgreSQL її вже перервало.
+ */
+export async function restoreAccount(id: string, tx?: Tx): Promise<Account> {
+  assertAccountId(id);
+  let account: Account | null;
+  try {
+    account = await restoreAccountRow(id, tx ?? db);
+  } catch (error) {
+    if (isUniqueViolation(error, NAME_UNIQUE_INDEX)) {
+      throw new ConflictError(ACCOUNT_ERRORS.restoreDuplicateName);
+    }
+    throw error;
+  }
   if (!account) throw notFound();
   return account;
 }
