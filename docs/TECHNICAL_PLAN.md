@@ -19,7 +19,8 @@
 | БД | PostgreSQL | Розробка й тести — гілки Neon `dev`/`test` (ADR 0002) |
 | ORM | Prisma 7 | Міграції через `prisma migrate`; конфігурація CLI — `prisma.config.ts`; підключення через `@prisma/adapter-pg` |
 | Валідація | Zod | Спільні схеми для клієнта й сервера |
-| Форми | React Hook Form + `@hookform/resolvers/zod` | |
+| Форми | React Hook Form + `@hookform/resolvers/zod` | З дня 10 (react-hook-form 7, @hookform/resolvers 7 — підтримує Zod 4) |
+| Повідомлення (toast) | sonner (компонент shadcn/ui) | З дня 10; `Toaster` у `src/shared/ui/sonner.tsx` |
 | Графіки | Recharts | Тільки клієнтські компоненти |
 | Дати | date-fns + підтримка часових поясів (`@date-fns/tz`) | Пояс `Europe/Kyiv` |
 | Decimal | `Prisma.Decimal` (decimal.js) | Тільки для кількостей інгредієнтів, не для грошей |
@@ -113,6 +114,7 @@ LifeHub/
 │  │  ├─ auth/                   # отримання сесії, guard для actions
 │  │  ├─ result/                 # ActionResult, типи помилок
 │  │  ├─ lib/                    # дрібні утиліти без бізнес-логіки (cn для класів Tailwind)
+│  │  ├─ hooks/                  # спільні клієнтські хуки (useMediaQuery, день 10)
 │  │  └─ ui/                     # shadcn/ui і спільні компоненти (MoneyInput, DatePicker…)
 │  └─ proxy.ts                   # Next.js 16 (колишній middleware.ts): редірект на /login без сесії
 ├─ tests/
@@ -165,7 +167,8 @@ dashboard, ai ──► (читають публічні сервіси всіх
 - **Server Components за замовчуванням** для читання даних (списки, Dashboard, звіти). Дані беруться з сервісів модулів напряму на сервері.
 - **Рендеринг (TD-9, [ADR 0001](decisions/0001-disable-cache-components.md)):** `cacheComponents` і `partialPrefetching` вимкнені. Сторінки, що читають сесію або БД, рендеряться динамічно на кожен запит; `"use cache"` не використовуємо. `<Suspense>`/`loading.tsx` — для UX, не обов'язкові. Сторінка, що читає БД без сесії, викликає `await connection()`, щоб не пререндеритися під час збірки.
 - **Client Components** лише там, де потрібна інтерактивність: форми, графіки, drag & drop, перемикачі.
-- **Форми:** React Hook Form + Zod-схема модуля; той самий `schema` перевіряється на сервері в action. Поле суми — спільний компонент `MoneyInput` (рядок → копійки).
+- **Форми:** React Hook Form + Zod-схема модуля; той самий `schema` перевіряється на сервері в action. Поле суми — спільний компонент `MoneyInput` (рядок → копійки). **День 10 (рахунки):** `useForm<FormValues, unknown, Input>` із `zodResolver(schema)`; в action надсилаються сирі значення полів (`getValues()`), сервер розбирає їх тією ж схемою; `fieldErrors` з `ActionResult` → `setError` полів, решта — помилка рівня форми; збій сервера чи мережі — «Не вдалося зберегти, дані не змінено…», введене лишається. `MoneyInput` зберігає рядок у гривнях, після виходу з поля охайно форматує його (`normalizeMoneyInput` у `shared/money`), кнопка «±» — для від'ємних сум. Дата — нативний `<input type="date">` (`YYYY-MM-DD`; формат показу задає браузер). Форма — у `ResponsiveSheet` (`shared/ui`: висувна панель < 768 px, діалог ≥ 768 px).
+- **UI модуля** (`modules/<m>/components`) сторінки в `src/app` імпортують напряму з файлів компонентів, а клієнтські компоненти — Server Actions з `actions/` напряму: `index.ts` модуля лишається без React і `"use server"`, бо його імпортують сид, сервіси інших модулів і integration-тести.
 - **Мутації:** Server Actions; після успіху — `revalidatePath` потрібних сторінок (класична модель, ADR 0001; `revalidateTag(tag, "max")` — лише якщо з'явиться кеш із тегами, §15); повідомлення через toast.
 - **Оптимістичні оновлення** — лише для дешевих дій (позначити позицію купленою), з відкатом при помилці.
 - **Навігація:** desktop — бічна панель; mobile (< 768 px) — нижня панель із 5 пунктами (Головна, Фінанси, Покупки, Їжа, Ще) і плаваюча кнопка «+ Операція».
@@ -180,7 +183,7 @@ dashboard, ai ──► (читають публічні сервіси всіх
 - **Сервіси** містять use cases і відкривають транзакції БД (`db.$transaction`, клієнт транзакції — тип `Tx` із `shared/db`) для багатокрокових операцій.
 - **Доменні помилки** — типізовані (`ValidationError`, `NotFoundError`, `ConflictError`, `BusinessRuleError` з кодом правила, наприклад `BR-14`). Action перетворює їх на зрозумілі повідомлення українською.
 - **`shared/result` (день 9):** `ActionResult<T>`, де помилка — `{ code, message, fieldErrors?, rule? }`; `code` — `validation` / `not_found` / `conflict` / `business_rule`, `fieldErrors` — `Record<поле, повідомлення[]>` (шлях через крапку, помилки рівня форми — `_form`), `rule` — порушене правило (`BR-15`). Помилки — класи-нащадки `DomainError` з повідомленнями українською. Сервіси кидають їх; action ловить через `runAction(fn)` / `toActionResult(error)`, а недоменні помилки (збій БД, баг, `redirect()` guard'а) прокидаються далі в error boundary. `fieldErrorsFromZod` / `parseOrThrow` перетворюють помилки Zod на `ValidationError`. Модуль без серверних залежностей — тип `ActionResult` доступний клієнтським формам.
-- **Сервіси приймають розібраний ввід:** Server Action парсить Zod-схему модуля (поля форми — рядки; на виході `Kopecks`, `IsoDate`) і передає сервісу вихідний тип схеми; сервіс перевіряє бізнес-правила, а БД — обмеження. Приклад — `finance` (день 9): `createAccount(AccountInput, tx?)`, `updateAccount`, `archiveAccount`, `deleteAccount`, `listAccounts`, `getAccount`.
+- **Сервіси приймають розібраний ввід:** Server Action парсить Zod-схему модуля (поля форми — рядки; на виході `Kopecks`, `IsoDate`) і передає сервісу вихідний тип схеми; сервіс перевіряє бізнес-правила, а БД — обмеження. Приклад — `finance` (день 9): `createAccount(AccountInput, tx?)`, `updateAccount`, `archiveAccount`, `restoreAccount` (день 10, PRODUCT Q12: назва, зайнята активним рахунком, — `ConflictError`), `deleteAccount`, `listAccounts`, `getAccount`. Server Actions рахунків (день 10) — `modules/finance/actions/accounts.ts`: `requireUser()` → `parseOrThrow(accountInputSchema)` → сервіс у `runAction` → `revalidatePath("/finance/accounts")` після успіху; клієнту повертається лише `{ id, name }`.
 - **Ідемпотентність створення:** форми надсилають `clientRequestId` (UUID, генерується при відкритті форми). Для Transaction, Purchase, передачі меню в список він зберігається з унікальним індексом; повтор повертає вже створений запис. Рахунки й категорії `clientRequestId` не зберігають (рішення дня 9): дубль створення відхиляє унікальний індекс назви серед неархівних (`ConflictError` поля «назва»), а форма блокує кнопку на час надсилання.
 
 ## 6. Data Layer

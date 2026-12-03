@@ -102,6 +102,21 @@ export async function archiveAccountRow(
   return findAccountById(id, client);
 }
 
+/**
+ * Повертає рахунок з архіву, якщо він архівний; повертає актуальний стан або `null`, якщо його
+ * немає. Назва, зайнята активним рахунком, — помилка унікального індексу (обробляє сервіс).
+ */
+export async function restoreAccountRow(
+  id: string,
+  client: DbClient = db,
+): Promise<Account | null> {
+  await client.account.updateMany({
+    where: { id, archivedAt: { not: null } },
+    data: { archivedAt: null },
+  });
+  return findAccountById(id, client);
+}
+
 export async function deleteAccountRow(id: string, client: DbClient = db): Promise<void> {
   await client.account.delete({ where: { id }, select: { id: true } });
 }

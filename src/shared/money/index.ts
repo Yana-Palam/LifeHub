@@ -8,4 +8,5 @@ export {
   type ParseUahResult,
 } from "./parse";
 export { formatUah } from "./format";
+export { kopecksToMoneyInput, normalizeMoneyInput, toggleMoneySign } from "./input";
 export { add, allocate, negate, percentOf, subtract, sum } from "./arithmetic";

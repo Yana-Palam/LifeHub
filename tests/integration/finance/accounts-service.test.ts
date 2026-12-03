@@ -9,6 +9,7 @@ import {
   deleteAccount,
   getAccount,
   listAccounts,
+  restoreAccount,
   updateAccount,
   type AccountFormValues,
 } from "@/modules/finance";
@@ -238,6 +239,60 @@ describe("archiveAccount і listAccounts", () => {
   it.each([MISSING_ID, "123"])("неіснуючий рахунок %j — NotFoundError", async (id) => {
     await expectError(archiveAccount(id), NotFoundError);
     await expectError(getAccount(id), NotFoundError);
+  });
+});
+
+describe("restoreAccount (PRODUCT Q12, день 10)", () => {
+  it("повертає архівний рахунок у список активних, решта полів без змін", async () => {
+    const account = await createAccount(input({ openingBalance: "-1 500" }));
+    await archiveAccount(account.id);
+    const restored = await restoreAccount(account.id);
+    expect(restored).toEqual(account);
+    expect((await listAccounts()).map((item) => item.id)).toEqual([account.id]);
+  });
+
+  it("відновлення активного рахунку нічого не змінює", async () => {
+    const account = await createAccount(input());
+    expect(await restoreAccount(account.id)).toEqual(account);
+  });
+
+  it("назва зайнята активним рахунком — ConflictError, рахунок лишається в архіві", async () => {
+    const old = await createAccount(input({ name: "Готівка" }));
+    const archived = await archiveAccount(old.id);
+    await createAccount(input({ name: "готівка" }));
+
+    const error = await expectError(restoreAccount(old.id), ConflictError);
+    expect(error.message).toBe(ACCOUNT_ERRORS.restoreDuplicateName);
+    expect(toActionResult(error)).toEqual({
+      ok: false,
+      error: { code: "conflict", message: ACCOUNT_ERRORS.restoreDuplicateName },
+    });
+    expect((await getAccount(old.id)).archivedAt).toEqual(archived.archivedAt);
+  });
+
+  it("після перейменування архівного рахунку відновлення вдається", async () => {
+    const old = await createAccount(input({ name: "Готівка" }));
+    await archiveAccount(old.id);
+    await createAccount(input({ name: "Готівка" }));
+    await updateAccount(old.id, input({ name: "Стара готівка" }));
+    expect((await restoreAccount(old.id)).archivedAt).toBeNull();
+  });
+
+  it("у транзакції викликача відновлення відкочується разом з нею", async () => {
+    const account = await createAccount(input());
+    await archiveAccount(account.id);
+    await expect(
+      db.$transaction(async (tx) => {
+        expect((await restoreAccount(account.id, tx)).archivedAt).toBeNull();
+        throw new Error("відкат");
+      }),
+    ).rejects.toThrow("відкат");
+    expect((await getAccount(account.id)).archivedAt).toBeInstanceOf(Date);
+  });
+
+  it.each([MISSING_ID, "xyz"])("неіснуючий рахунок %j — NotFoundError", async (id) => {
+    const error = await expectError(restoreAccount(id), NotFoundError);
+    expect(error.message).toBe(ACCOUNT_ERRORS.notFound);
   });
 });
 

@@ -1,6 +1,7 @@
 import { requireUser } from "@/shared/auth";
 import { AppSidebar } from "@/shared/ui/app-sidebar";
 import { BottomNav } from "@/shared/ui/bottom-nav";
+import { Toaster } from "@/shared/ui/sonner";
 
 /** Оболонка застосунку: бічна панель (≥ 768 px) або нижня панель (< 768 px), DESIGN.md §5. */
 export default async function AppLayout({ children }: LayoutProps<"/">) {
@@ -14,6 +15,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       {/* Нижній відступ, щоб контент прокручувався з-під плаваючої нижньої панелі. */}
       <main className="pb-[calc(6.5rem+env(safe-area-inset-bottom))] md:pb-0">{children}</main>
       <BottomNav />
+      <Toaster />
     </div>
   );
 }
