@@ -2,10 +2,11 @@ import Link from "next/link";
 
 import { cn } from "@/shared/lib/utils";
 
-/** Підрозділи «Фінансів» (макет Transactions: чипи під заголовком). Категорії — день 11. */
+/** Підрозділи «Фінансів» (макет Transactions: чипи під заголовком). */
 const FINANCE_TABS = [
   { href: "/finance", label: "Операції" },
   { href: "/finance/accounts", label: "Рахунки" },
+  { href: "/finance/categories", label: "Категорії" },
 ] as const;
 
 export type FinanceTabHref = (typeof FINANCE_TABS)[number]["href"];
