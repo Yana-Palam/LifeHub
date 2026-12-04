@@ -1,5 +1,6 @@
 // Публічний API модуля finance (TECHNICAL_PLAN §3). Інші модулі імпортують finance лише звідси.
 // День 8: стартові категорії і їхній сид. День 9: рахунки — типи, схеми, сервіс.
+// День 11: категорії — типи, дерево й варіанти вибору, схеми, сервіс.
 // Клієнтські компоненти імпортують схеми з "./schemas/account" напряму (без сервісів і Prisma).
 // UI модуля (components/, день 10) сторінки в src/app імпортують напряму з файлів компонентів:
 // index.ts лишається без React і Server Actions, бо його імпортують сид і integration-тести.
@@ -10,6 +11,21 @@ export {
   type Account,
   type AccountKind,
 } from "./domain/account";
+export {
+  buildCategoryTree,
+  CATEGORY_KIND_LABELS,
+  CATEGORY_KIND_PLURAL_LABELS,
+  CATEGORY_KINDS,
+  CATEGORY_NAME_MAX_LENGTH,
+  formatSubcategoryCount,
+  groupCategoryOptions,
+  toCategoryOptions,
+  type Category,
+  type CategoryKind,
+  type CategoryNode,
+  type CategoryOption,
+  type CategoryOptionGroup,
+} from "./domain/category";
 export {
   countStarterCategories,
   STARTER_CATEGORIES,
@@ -24,6 +40,16 @@ export {
   type AccountInput,
 } from "./schemas/account";
 export {
+  CATEGORY_MESSAGES,
+  categoryCreateSchema,
+  categoryIdSchema,
+  categoryRenameSchema,
+  type CategoryCreateFormValues,
+  type CategoryCreateInput,
+  type CategoryRenameFormValues,
+  type CategoryRenameInput,
+} from "./schemas/category";
+export {
   ACCOUNT_ERRORS,
   archiveAccount,
   createAccount,
@@ -33,6 +59,18 @@ export {
   restoreAccount,
   updateAccount,
 } from "./services/accounts";
+export {
+  archiveCategory,
+  CATEGORY_ERRORS,
+  createCategory,
+  deleteCategory,
+  getCategory,
+  listCategories,
+  listCategoryOptions,
+  renameCategory,
+  restoreCategory,
+  restoreParentFirstMessage,
+} from "./services/categories";
 export {
   seedStarterCategories,
   type SeedStarterCategoriesResult,

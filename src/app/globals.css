@@ -286,6 +286,32 @@
     -webkit-tap-highlight-color: transparent;
   }
 
+  /* Курсор-рука на всіх клікабельних елементах (DESIGN.md §6): Tailwind 4 не задає його кнопкам.
+     :where — нульова специфічність, тож утиліти (cursor-not-allowed тощо) мають пріоритет. */
+  :where(
+    a[href],
+    button,
+    summary,
+    select,
+    input:is([type="checkbox"], [type="radio"], [type="button"], [type="submit"], [type="reset"]),
+    [role="button"],
+    [role="link"],
+    [role="tab"],
+    [role="radio"],
+    [role="checkbox"],
+    [role="switch"],
+    [role="option"],
+    [role="menuitem"],
+    [role="menuitemradio"],
+    [role="menuitemcheckbox"]
+  ):not(:disabled, [aria-disabled="true"], [data-disabled]) {
+    cursor: pointer;
+  }
+
+  :where(button, select, input):disabled {
+    cursor: not-allowed;
+  }
+
   body {
     @apply bg-background font-sans text-[15px]/[22px] font-medium text-foreground;
   }
