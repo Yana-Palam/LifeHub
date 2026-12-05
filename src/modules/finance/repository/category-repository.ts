@@ -136,14 +136,12 @@ export async function deleteCategoryRow(id: string, client: DbClient = db): Prom
 
 /**
  * Чи використовується категорія в транзакціях (BR-15).
- *
- * До дня 12 таблиці Transaction немає, тому категорія завжди «без транзакцій». Коли з'явиться
- * модель Transaction, замінити тіло на запит на кшталт
- * `client.transaction.findFirst({ where: { categoryId: id }, select: { id: true } })`.
- * Останній рубіж і тоді — FK `RESTRICT`: сервіс перетворює його порушення на ту саму помилку BR-15.
+ * Останній рубіж — FK `RESTRICT`: сервіс перетворює його порушення на ту саму помилку BR-15.
  */
 export async function categoryHasTransactions(id: string, client: DbClient = db): Promise<boolean> {
-  void id;
-  void client;
-  return false;
+  const row = await client.transaction.findFirst({
+    where: { categoryId: id },
+    select: { id: true },
+  });
+  return row !== null;
 }

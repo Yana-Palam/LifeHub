@@ -123,14 +123,12 @@ export async function deleteAccountRow(id: string, client: DbClient = db): Promi
 
 /**
  * Чи використовується рахунок у транзакціях (BR-15): як `accountId` або `toAccountId`.
- *
- * До дня 12 таблиці Transaction немає, тому рахунок завжди «без транзакцій». Коли з'явиться
- * модель Transaction, замінити тіло на запит на кшталт
- * `client.transaction.findFirst({ where: { OR: [{ accountId: id }, { toAccountId: id }] }, select: { id: true } })`.
- * Останній рубіж і тоді — FK `RESTRICT`: сервіс перетворює його порушення на ту саму помилку BR-15.
+ * Останній рубіж — FK `RESTRICT`: сервіс перетворює його порушення на ту саму помилку BR-15.
  */
 export async function accountHasTransactions(id: string, client: DbClient = db): Promise<boolean> {
-  void id;
-  void client;
-  return false;
+  const row = await client.transaction.findFirst({
+    where: { OR: [{ accountId: id }, { toAccountId: id }] },
+    select: { id: true },
+  });
+  return row !== null;
 }

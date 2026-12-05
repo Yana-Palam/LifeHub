@@ -22,7 +22,7 @@ import { ConflictError, NotFoundError, toActionResult, ValidationError } from "@
 import { resetDatabase } from "../reset-database";
 
 // Модуль репозиторію замінюється обгорткою з тими самими функціями, щоб окремі тести могли
-// підмінити accountHasTransactions і deleteAccountRow (таблиці Transaction ще немає — день 12).
+// підмінити accountHasTransactions і deleteAccountRow (перевірити реакцію сервісу на окремий шар захисту).
 vi.mock("@/modules/finance/repository/account-repository", async (importOriginal) => {
   const original = await importOriginal<typeof accountRepository>();
   return {
@@ -331,7 +331,7 @@ describe("deleteAccount (BR-15, AC-F6)", () => {
     await expectError(deleteAccount(id), NotFoundError);
   });
 
-  it("порушення FK RESTRICT (з'явиться з Transaction, день 12) — той самий ConflictError BR-15", async () => {
+  it("порушення FK RESTRICT (підмінене) — той самий ConflictError BR-15", async () => {
     const account = await createAccount(input());
     vi.mocked(accountRepository.deleteAccountRow).mockRejectedValueOnce(
       new Prisma.PrismaClientKnownRequestError("Foreign key constraint violated", {
