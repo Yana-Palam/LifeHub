@@ -144,7 +144,7 @@ export async function restoreAccount(id: string, tx?: Tx): Promise<Account> {
 /**
  * Видаляє рахунок, лише якщо він не використовується в транзакціях (BR-15, AC-F6); інакше —
  * `ConflictError` з порадою архівувати. Рядок блокується до кінця транзакції БД, а FK
- * `RESTRICT` (з'явиться з моделлю Transaction, день 12) — остання лінія захисту. Після доменної
+ * `RESTRICT` на Transaction — остання лінія захисту. Після доменної
  * помилки транзакцію викликача (`tx`) далі не використовувати: порушення FK її вже перервало.
  */
 export async function deleteAccount(id: string, tx?: Tx): Promise<void> {

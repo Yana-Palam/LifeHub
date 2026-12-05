@@ -24,8 +24,8 @@ import { ConflictError, NotFoundError, toActionResult, ValidationError } from "@
 
 import { resetDatabase } from "../reset-database";
 
-// Обгортка репозиторію: окремі тести підмінюють categoryHasTransactions (таблиці Transaction
-// ще немає — день 12) і lockCategory (щоб дійти до тригера ієрархії повз перевірки сервісу).
+// Обгортка репозиторію: окремі тести підмінюють categoryHasTransactions (щоб перевірити окремий
+// шар захисту) і lockCategory (щоб дійти до тригера ієрархії повз перевірки сервісу).
 vi.mock("@/modules/finance/repository/category-repository", async (importOriginal) => {
   const original = await importOriginal<typeof categoryRepository>();
   return {

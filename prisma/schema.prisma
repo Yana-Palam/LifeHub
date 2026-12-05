@@ -67,6 +67,11 @@ model Account {
   archivedAt     DateTime?   @db.Timestamptz(3)
   createdAt      DateTime    @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime    @updatedAt @db.Timestamptz(3)
+
+  /// Транзакції з цього рахунку (дохід, витрата, переказ «звідки»).
+  transactions Transaction[] @relation("TransactionAccount")
+  /// Перекази на цей рахунок.
+  transfersIn  Transaction[] @relation("TransactionToAccount")
 }
 
 /// Категорія доходів або витрат, 2 рівні (FIN-5, Q8). З посиланнями — лише архівування (BR-15).
@@ -86,5 +91,51 @@ model Category {
   createdAt  DateTime     @default(now()) @db.Timestamptz(3)
   updatedAt  DateTime     @updatedAt @db.Timestamptz(3)
 
+  transactions Transaction[]
+
   @@index([parentId])
+}
+
+// ── Finance: реєстр транзакцій (roadmap, день 12; TECHNICAL_PLAN §7.1, §7.3, §9.2) ──
+// CHECK-обмеження (сума, поля за типом, опис) і тригери типу категорії — сирим SQL
+// у міграції 2026…_transactions. Поля tripId, purchaseId, recurringPaymentId, occurrenceDate
+// додаються разом із відповідними таблицями (дні 50, 71, 92).
+
+/// Тип транзакції (BR-1): дохід, витрата, переказ між власними рахунками.
+enum TransactionType {
+  income
+  expense
+  transfer
+}
+
+/// Єдиний реєстр реальних фінансових операцій (BR-1). Кожна операція — рівно один запис.
+/// Сума завжди > 0, напрямок визначає тип (BR-12). Переказ — без категорії, між двома різними
+/// рахунками (BR-13, BR-14); дохід і витрата — з категорією того самого типу (BR-13, тригер).
+model Transaction {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  type            TransactionType
+  /// Сума в копійках: 1 … 1 000 000 000 (10 000 000 ₴, MAX_AMOUNT_KOPECKS).
+  amount          Int
+  /// Дата операції (Europe/Kyiv), без часу.
+  date            DateTime        @db.Date
+  /// Рахунок доходу/витрати або рахунок «звідки» для переказу.
+  accountId       String          @db.Uuid
+  account         Account         @relation("TransactionAccount", fields: [accountId], references: [id], onDelete: Restrict)
+  /// Рахунок «куди» — лише для переказу, відмінний від accountId.
+  toAccountId     String?         @db.Uuid
+  toAccount       Account?        @relation("TransactionToAccount", fields: [toAccountId], references: [id], onDelete: Restrict)
+  /// Категорія доходу/витрати (того самого типу); для переказу — null.
+  categoryId      String?         @db.Uuid
+  category        Category?       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  /// Опис: null — без опису; інакше 1–500 символів.
+  description     String?
+  /// Ідемпотентність створення з форми: повторне надсилання з тим самим id не дублює запис.
+  clientRequestId String          @unique @db.Uuid
+  createdAt       DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime        @updatedAt @db.Timestamptz(3)
+
+  @@index([date])
+  @@index([accountId, date])
+  @@index([toAccountId, date])
+  @@index([categoryId, date])
 }
