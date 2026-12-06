@@ -45,17 +45,28 @@ function toRowData(data: AccountData) {
   return { ...data, openingDate: toDbDate(data.openingDate) };
 }
 
+/**
+ * Запит рядків рахунків за порядком показу (ще не виконаний — `PrismaPromise`), щоб сервіс міг
+ * об'єднати його з іншими в пакетну транзакцію `db.$transaction([...])`. Рядки → `toAccounts`.
+ */
+export function accountRowsQuery(options: { includeArchived?: boolean }, client: DbClient) {
+  return client.account.findMany({
+    where: options.includeArchived ? undefined : { archivedAt: null },
+    select: ACCOUNT_SELECT,
+    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+  });
+}
+
+export function toAccounts(rows: readonly AccountRow[]): Account[] {
+  return rows.map(toAccount);
+}
+
 /** Рахунки за порядком показу; архівні — лише з `includeArchived`. */
 export async function findAccounts(
   options: { includeArchived?: boolean } = {},
   client: DbClient = db,
 ): Promise<Account[]> {
-  const rows = await client.account.findMany({
-    where: options.includeArchived ? undefined : { archivedAt: null },
-    select: ACCOUNT_SELECT,
-    orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { id: "asc" }],
-  });
-  return rows.map(toAccount);
+  return toAccounts(await accountRowsQuery(options, client));
 }
 
 export async function findAccountById(id: string, client: DbClient = db): Promise<Account | null> {

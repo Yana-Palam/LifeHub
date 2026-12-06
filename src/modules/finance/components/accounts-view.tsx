@@ -5,7 +5,6 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { cn } from "@/shared/lib/utils";
-import { formatDate } from "@/shared/dates";
 import { formatUah } from "@/shared/money";
 import type { ActionResult } from "@/shared/result";
 import {
@@ -28,7 +27,7 @@ import {
   deleteAccountAction,
   restoreAccountAction,
 } from "../actions/accounts";
-import { ACCOUNT_KIND_LABELS, type Account } from "../domain/account";
+import { ACCOUNT_KIND_LABELS, type Account, type AccountWithBalance } from "../domain/account";
 import { AccountForm, UNEXPECTED_ERROR_MESSAGE } from "./account-form";
 import { AccountKindIcon } from "./account-kind-icon";
 import { FinanceTabs } from "./finance-tabs";
@@ -41,7 +40,7 @@ type Confirm = { kind: "archive" | "delete"; account: Account } | null;
  * згорнутим блоком. Створення й редагування — у висувній панелі (телефон) / діалозі (desktop);
  * архівування й видалення — з підтвердженням. Список оновлює `revalidatePath` у Server Action.
  */
-export function AccountsView({ accounts }: { accounts: readonly Account[] }) {
+export function AccountsView({ accounts }: { accounts: readonly AccountWithBalance[] }) {
   const [sheet, setSheet] = useState<SheetState>({ mode: "closed" });
   // Окремий прапорець відкриття: під час анімації закриття вміст панелі ще видно.
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -128,8 +127,8 @@ export function AccountsView({ accounts }: { accounts: readonly Account[] }) {
           <section aria-labelledby="accounts-active" className="flex flex-col gap-2">
             <div className="flex items-baseline justify-between gap-3 px-1 text-[13px]/[18px] font-semibold text-muted-foreground">
               <h2 id="accounts-active">Рахунки · {active.length}</h2>
-              {/* До дня 13 (транзакції й розрахунок балансу) показуємо початковий баланс. */}
-              <span>Початковий баланс</span>
+              {/* Поточний баланс на сьогодні (PRODUCT §10.2); початковий — у формі рахунку. */}
+              <span>Баланс</span>
             </div>
             <ul className="overflow-hidden rounded-card bg-card text-card-foreground shadow-card dark:border">
               {active.map((account) => (
@@ -293,22 +292,25 @@ export function AccountsView({ accounts }: { accounts: readonly Account[] }) {
   );
 }
 
-/** Рядок рахунку: іконка типу, назва і тип; справа — початковий баланс і його дата (до дня 13). */
+/**
+ * Рядок рахунку: іконка типу, назва і тип; справа — баланс на сьогодні (день 13, PRODUCT §10.2).
+ * Початковий баланс і його дата — у формі рахунку.
+ */
 function AccountRow({
   account,
   onOpen,
   muted = false,
 }: {
-  account: Account;
+  account: AccountWithBalance;
   onOpen: () => void;
   muted?: boolean;
 }) {
-  const negative = account.openingBalance < 0;
+  const negative = account.balance < 0;
   return (
     <button
       type="button"
       onClick={onOpen}
-      aria-label={`${account.name}, ${ACCOUNT_KIND_LABELS[account.kind]}, початковий баланс ${formatUah(account.openingBalance)} з ${formatDate(account.openingDate)}${muted ? ", в архіві" : ""}. Змінити`}
+      aria-label={`${account.name}, ${ACCOUNT_KIND_LABELS[account.kind]}, баланс ${formatUah(account.balance)}${muted ? ", в архіві" : ""}. Змінити`}
       className={cn(
         "flex min-h-16 w-full min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left transition-colors duration-(--dur-fast) hover:bg-accent focus-visible:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset",
       )}
@@ -325,18 +327,13 @@ function AccountRow({
           {ACCOUNT_KIND_LABELS[account.kind]}
         </span>
       </span>
-      <span className="flex shrink-0 flex-col items-end gap-0.5">
-        <span
-          className={cn(
-            "text-base/[22px] font-extrabold whitespace-nowrap tabular-nums",
-            negative && "text-expense",
-          )}
-        >
-          {formatUah(account.openingBalance)}
-        </span>
-        <span className="text-[13px]/[18px] font-medium whitespace-nowrap text-muted-foreground tabular-nums">
-          з {formatDate(account.openingDate)}
-        </span>
+      <span
+        className={cn(
+          "shrink-0 text-base/[22px] font-extrabold whitespace-nowrap tabular-nums",
+          negative && "text-expense",
+        )}
+      >
+        {formatUah(account.balance)}
       </span>
     </button>
   );
