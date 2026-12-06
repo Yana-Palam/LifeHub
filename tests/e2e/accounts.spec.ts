@@ -55,7 +55,12 @@ test("рахунок: створити з початковим балансом 
   const row = page.getByRole("button", { name: new RegExp(`^${name},`) });
   await expect(row).toContainText(amount("−1 234,50 ₴"));
   await expect(row).toContainText("Банківський");
-  await expect(row).toContainText("з 01.12.2026");
+  // День 13: справа — поточний баланс; без операцій він дорівнює початковому (PRODUCT §10.2).
+  await expect(row).toHaveAccessibleName(new RegExp(`баланс ${amount("−1 234,50 ₴").source}`));
+  await expect(row).not.toContainText("01.12.2026");
+  await expect(
+    page.getByRole("region", { name: /^Рахунки/ }).getByText("Баланс", { exact: true }),
+  ).toBeVisible();
 
   // Дубль назви серед активних — помилка під полем, форма не закривається.
   await page.getByRole("button", { name: "Додати рахунок" }).first().click();
@@ -77,6 +82,8 @@ test("рахунок: створити з початковим балансом 
   const editDialog = page.getByRole("dialog", { name: "Рахунок" });
   await expect(editDialog.getByLabel("Назва")).toHaveValue(name);
   await expect(editDialog.getByLabel("Початковий баланс")).toHaveValue(amount("−1 234,50"));
+  // Дата початкового балансу більше не показується в списку — лише у формі.
+  await expect(editDialog.getByLabel("Дата початкового балансу")).toHaveValue("2026-12-01");
   await editDialog.getByLabel("Початковий баланс").fill("12,345");
   await editDialog.getByRole("button", { name: "Зберегти зміни" }).click();
   await expect(editDialog.getByText("Не більше 2 знаків після коми")).toBeVisible();

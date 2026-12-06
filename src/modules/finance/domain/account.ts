@@ -29,3 +29,8 @@ export interface Account {
   /** Час архівування; `null` — активний рахунок. Архівний не пропонується для нових записів (BR-15). */
   archivedAt: Date | null;
 }
+
+/** Рахунок з балансом на дату (PRODUCT §10.2) — обчислюється, не зберігається. */
+export interface AccountWithBalance extends Account {
+  balance: Kopecks;
+}

@@ -1,6 +1,7 @@
 // Публічний API модуля finance (TECHNICAL_PLAN §3). Інші модулі імпортують finance лише звідси.
 // День 8: стартові категорії і їхній сид. День 9: рахунки — типи, схеми, сервіс.
 // День 11: категорії — типи, дерево й варіанти вибору, схеми, сервіс.
+// День 13: баланс рахунку — формула (domain) і SQL-агрегація (сервіс балансів).
 // Клієнтські компоненти імпортують схеми з "./schemas/account" напряму (без сервісів і Prisma).
 // UI модуля (components/, день 10) сторінки в src/app імпортують напряму з файлів компонентів:
 // index.ts лишається без React і Server Actions, бо його імпортують сид і integration-тести.
@@ -10,7 +11,16 @@ export {
   ACCOUNT_NAME_MAX_LENGTH,
   type Account,
   type AccountKind,
+  type AccountWithBalance,
 } from "./domain/account";
+export {
+  accountBalanceDelta,
+  computeAccountBalance,
+  EMPTY_MOVEMENT_TOTALS,
+  type AccountMovementTotals,
+  type BalanceMovement,
+} from "./domain/balance";
+export { TRANSACTION_TYPES, type TransactionType } from "./domain/transaction";
 export {
   buildCategoryTree,
   CATEGORY_KIND_LABELS,
@@ -59,6 +69,11 @@ export {
   restoreAccount,
   updateAccount,
 } from "./services/accounts";
+export {
+  getAccountBalances,
+  listAccountsWithBalances,
+  type BalanceOptions,
+} from "./services/balances";
 export {
   archiveCategory,
   CATEGORY_ERRORS,

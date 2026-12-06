@@ -311,7 +311,7 @@ Prisma не описує CHECK-обмеження, тому вони додаю�
 - Функції `finance` для інших модулів: `createExpense`, `sumExpensesByTrip`, `getMonthSummary`, `getSpendingByCategory` — усі приймають `tx?`.
 
 ### 9.3. Розрахунки (у `finance/domain` + SQL-агрегації)
-- **Баланс рахунку:** `openingBalance + Σincome − Σexpense + Σtransfer_in − Σtransfer_out` до дати (PRODUCT.md §10.2).
+- **Баланс рахунку:** `openingBalance + Σincome − Σexpense + Σtransfer_in − Σtransfer_out` до дати (PRODUCT.md §10.2). День 13: формула — `finance/domain/balance.ts` (`computeAccountBalance` складає SQL-агрегати з початковим балансом через `shared/money`; `accountBalanceDelta` — вплив однієї операції, еталон для тестів); агрегація — `repository/balance-repository.ts` (`groupBy` + `SUM` за `(accountId, type)` і за `toAccountId` для переказів, `date ≤ asOf`); сервіс `listAccountsWithBalances` / `getAccountBalances` читає рахунки й обидві суми однією пакетною транзакцією `db.$transaction([...], { isolationLevel: "RepeatableRead" })` — узгоджений знімок без інтерактивної транзакції та її тайм-аутів; з `tx` викликача запити йдуть у його транзакції з його рівнем ізоляції (за `ReadCommitted` знімок між запитами не гарантується — для узгодженості викликач обирає `RepeatableRead`). Дата за замовчуванням — сьогодні за Києвом (Q11); нижньої межі за `openingDate` немає (Q14). Баланс не зберігається.
 - **Доходи / витрати періоду:** лише `income` / `expense`; `transfer` виключено (BR-2).
 - **Факт бюджету категорії:** Σ`expense` категорії та її підкатегорій за місяць у поясі `Europe/Kyiv`.
 - **Залишок бюджету:** план − факт (може бути від'ємним).
