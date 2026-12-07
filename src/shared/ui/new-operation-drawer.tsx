@@ -1,50 +1,48 @@
 "use client";
 
-import { X } from "lucide-react";
-import type { ReactNode } from "react";
+import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 
-import { Button } from "@/shared/ui/button";
-import {
-  Drawer,
-  DrawerClose,
-  DrawerContent,
-  DrawerDescription,
-  DrawerHeader,
-  DrawerTitle,
-  DrawerTrigger,
-} from "@/shared/ui/drawer";
+import { ResponsiveSheet } from "@/shared/ui/responsive-sheet";
+
+interface OperationSheetContextValue {
+  /** Закриває панель «Нова операція» (наприклад, після збереження або переходу за посиланням). */
+  close: () => void;
+}
+
+const OperationSheetContext = createContext<OperationSheetContextValue | null>(null);
+
+/** Доступ до панелі «Нова операція» з її вмісту (форми модуля finance). */
+export function useOperationSheet(): OperationSheetContextValue {
+  const context = useContext(OperationSheetContext);
+  if (!context) throw new Error("useOperationSheet поза NewOperationDrawer");
+  return context;
+}
 
 /**
- * Висувна скляна панель «Нова операція» (DESIGN.md §5, §6.1).
- * Поки що заглушка: форма витрати, доходу й переказу — день 15 roadmap.
+ * Панель «Нова операція» (DESIGN.md §5, §6): скляна висувна панель знизу на телефоні (< 768 px),
+ * діалог на ширших екранах (`ResponsiveSheet`). Вміст — слот `children`: форму операції передає
+ * layout застосунку з модуля finance, бо `shared` модулі не імпортує (TECHNICAL_PLAN §3.3).
+ * Вміст монтується лише у відкритому стані — кожне відкриття починається з нової форми.
  */
-export function NewOperationDrawer({ trigger }: { trigger: ReactNode }) {
+export function NewOperationDrawer({
+  trigger,
+  children,
+}: {
+  trigger: ReactNode;
+  children?: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const context = useMemo<OperationSheetContextValue>(() => ({ close: () => setOpen(false) }), []);
+
   return (
-    <Drawer>
-      <DrawerTrigger asChild>{trigger}</DrawerTrigger>
-      <DrawerContent className="mx-auto w-full max-w-lg rounded-t-sheet! border-glass-border bg-glass-strong shadow-glass glass-blur-strong">
-        <DrawerHeader className="relative px-5 pt-3 pb-2 text-left!">
-          <DrawerTitle className="text-xl/7 font-bold">Нова операція</DrawerTitle>
-          <DrawerDescription className="text-[13px]/[18px] font-medium">
-            Витрата, дохід або переказ
-          </DrawerDescription>
-          <DrawerClose asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label="Закрити"
-              className="absolute top-1 right-3 size-11 pressable rounded-full"
-            >
-              <X className="size-5" aria-hidden="true" />
-            </Button>
-          </DrawerClose>
-        </DrawerHeader>
-        <div className="px-5 pt-2 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
-          <p className="rounded-card bg-card p-5 text-muted-foreground shadow-card">
-            Форма внесення операції зʼявиться на тижні 3.
-          </p>
-        </div>
-      </DrawerContent>
-    </Drawer>
+    <ResponsiveSheet
+      open={open}
+      onOpenChange={setOpen}
+      title="Нова операція"
+      description="Витрата або дохід"
+      trigger={trigger}
+    >
+      <OperationSheetContext.Provider value={context}>{children}</OperationSheetContext.Provider>
+    </ResponsiveSheet>
   );
 }

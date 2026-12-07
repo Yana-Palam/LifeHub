@@ -2,6 +2,7 @@
 // День 8: стартові категорії і їхній сид. День 9: рахунки — типи, схеми, сервіс.
 // День 11: категорії — типи, дерево й варіанти вибору, схеми, сервіс.
 // День 13: баланс рахунку — формула (domain) і SQL-агрегація (сервіс балансів).
+// День 15: дохід і витрата — типи, схема, ідемпотентне створення, варіанти форми.
 // Клієнтські компоненти імпортують схеми з "./schemas/account" напряму (без сервісів і Prisma).
 // UI модуля (components/, день 10) сторінки в src/app імпортують напряму з файлів компонентів:
 // index.ts лишається без React і Server Actions, бо його імпортують сид і integration-тести.
@@ -20,7 +21,19 @@ export {
   type AccountMovementTotals,
   type BalanceMovement,
 } from "./domain/balance";
-export { TRANSACTION_TYPES, type TransactionType } from "./domain/transaction";
+export {
+  INCOME_EXPENSE_TYPES,
+  orderCategoryOptionsByRecentUse,
+  pickDefaultAccountId,
+  TRANSACTION_DESCRIPTION_MAX_LENGTH,
+  TRANSACTION_TYPE_LABELS,
+  TRANSACTION_TYPES,
+  type IncomeExpenseType,
+  type Transaction,
+  type TransactionAccountOption,
+  type TransactionFormOptions,
+  type TransactionType,
+} from "./domain/transaction";
 export {
   buildCategoryTree,
   CATEGORY_KIND_LABELS,
@@ -90,3 +103,14 @@ export {
   seedStarterCategories,
   type SeedStarterCategoriesResult,
 } from "./services/seed-starter-categories";
+export {
+  TRANSACTION_MESSAGES,
+  transactionCreateSchema,
+  type TransactionCreateFormValues,
+  type TransactionCreateInput,
+} from "./schemas/transaction";
+export {
+  createTransaction,
+  getTransactionFormOptions,
+  TRANSACTION_ERRORS,
+} from "./services/transactions";
