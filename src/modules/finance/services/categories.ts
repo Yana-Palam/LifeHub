@@ -3,9 +3,9 @@
 // для багатокрокових операцій інших сервісів (§3.3). Ієрархію (2 рівні, тип як у батька)
 // перевіряє сервіс із блокуванням батька — для зрозумілих помилок полів; тригер БД
 // `Category_hierarchy_check` лишається останньою лінією захисту.
-import { Prisma } from "@/generated/prisma/client";
 import {
   db,
+  isCheckViolation,
   isForeignKeyViolation,
   isRecordNotFound,
   isUniqueViolation,
@@ -61,8 +61,6 @@ export function restoreParentFirstMessage(parentName: string): string {
 
 /** Частковий унікальний індекс назви серед неархівних сусідів (міграція accounts_categories). */
 const NAME_UNIQUE_INDEX = "Category_name_active_key";
-/** SQLSTATE `check_violation` — так тригер ієрархії `Category_hierarchy_check` повідомляє про порушення. */
-const CHECK_VIOLATION = "23514";
 /** FK підкатегорії на батька (`RESTRICT`). */
 const PARENT_FOREIGN_KEY = "Category_parentId_fkey";
 
@@ -98,17 +96,9 @@ const HIERARCHY_MESSAGES = [
   "Категорію з підкатегоріями",
 ] as const;
 
-/**
- * Порушення тригера ієрархії: SQLSTATE 23514 (`check_violation`) у
- * `meta.driverAdapterError.cause` (Prisma 7 + адаптер pg, код Prisma P2039) і текст тригера.
- */
+/** Порушення тригера ієрархії: SQLSTATE 23514 і текст тригера (`isCheckViolation`, shared/db). */
 function isHierarchyViolation(error: unknown): boolean {
-  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
-  const cause = (error.meta?.driverAdapterError as { cause?: unknown } | undefined)?.cause as
-    { originalCode?: unknown; originalMessage?: unknown } | undefined;
-  if (cause?.originalCode !== CHECK_VIOLATION) return false;
-  const message = typeof cause.originalMessage === "string" ? cause.originalMessage : "";
-  return HIERARCHY_MESSAGES.some((text) => message.includes(text));
+  return isCheckViolation(error, HIERARCHY_MESSAGES);
 }
 
 /** Дубль назви серед активних сусідів → конфлікт поля «назва»; ієрархія → поле батька. */

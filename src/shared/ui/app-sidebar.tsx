@@ -1,6 +1,7 @@
 "use client";
 
 import { Plus } from "lucide-react";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -15,7 +16,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
  * Скляна бічна панель (DESIGN.md §5):
  * ≥ 1024 px — 248 px з підписами; 768–1023 px — 72 px, лише іконки з підказками; < 768 px — прихована.
  */
-export function AppSidebar() {
+export function AppSidebar({ operationForm }: { operationForm?: ReactNode }) {
   const pathname = usePathname();
   const activeHref = findActiveItem(pathname)?.href;
 
@@ -50,7 +51,9 @@ export function AppSidebar() {
             </span>
           </button>
         }
-      />
+      >
+        {operationForm}
+      </NewOperationDrawer>
 
       <nav aria-label="Розділи" className="-mx-1 flex flex-1 flex-col gap-0.5 overflow-y-auto px-1">
         {NAV_ITEMS.map(({ href, label, icon: Icon }) => {

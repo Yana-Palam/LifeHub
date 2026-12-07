@@ -4,7 +4,12 @@ import { PrismaPg } from "@prisma/adapter-pg";
 
 import { PrismaClient, type Prisma } from "@/generated/prisma/client";
 
-export { isForeignKeyViolation, isRecordNotFound, isUniqueViolation } from "./errors";
+export {
+  isCheckViolation,
+  isForeignKeyViolation,
+  isRecordNotFound,
+  isUniqueViolation,
+} from "./errors";
 
 /** Клієнт транзакції: сервіси приймають необов'язковий `tx` для багатокрокових операцій (§3.3, §9.4). */
 export type Tx = Prisma.TransactionClient;

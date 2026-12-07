@@ -1,7 +1,111 @@
-// Транзакція — доменні типи без I/O (BR-1; TECHNICAL_PLAN §7.1). Модель — день 12, сервіс —
-// дні 15–18; тут поки лише тип, потрібний для балансу (день 13).
+// Транзакція — доменні типи й чисті правила без I/O (BR-1, BR-12, BR-13; TECHNICAL_PLAN §7.1).
+// Модель — день 12, баланс — день 13, форма доходу/витрати — день 15, переказ — день 18.
+import type { IsoDate } from "@/shared/dates";
+import type { Kopecks } from "@/shared/money";
+
+import type { AccountKind } from "./account";
+import type { CategoryOption } from "./category";
 
 /** Типи транзакції (BR-1). Збігаються з enum `TransactionType` у schema.prisma. */
 export const TRANSACTION_TYPES = ["income", "expense", "transfer"] as const;
 
 export type TransactionType = (typeof TRANSACTION_TYPES)[number];
+
+/**
+ * Типи з категорією — дохід і витрата (BR-13); значення збігаються з типом категорії
+ * (`CategoryKind`). Порядок — як у формі: витрата перша, бо вона за замовчуванням (DESIGN.md §5).
+ */
+export const INCOME_EXPENSE_TYPES = ["expense", "income"] as const;
+
+export type IncomeExpenseType = (typeof INCOME_EXPENSE_TYPES)[number];
+
+export const TRANSACTION_TYPE_LABELS: Readonly<Record<TransactionType, string>> = {
+  expense: "Витрата",
+  income: "Дохід",
+  transfer: "Переказ",
+};
+
+/** Опис операції: `null` — без опису, інакше 1–500 символів (`Transaction_description_check`). */
+export const TRANSACTION_DESCRIPTION_MAX_LENGTH = 500;
+
+export interface Transaction {
+  id: string;
+  type: TransactionType;
+  /** Завжди > 0 (BR-12); напрямок визначає тип. */
+  amount: Kopecks;
+  date: IsoDate;
+  accountId: string;
+  /** Рахунок «куди» — лише для переказу. */
+  toAccountId: string | null;
+  /** Категорія доходу/витрати; для переказу — `null` (BR-13). */
+  categoryId: string | null;
+  description: string | null;
+  clientRequestId: string;
+}
+
+/** Рахунок у виборі форми операції — лише активний (BR-15). */
+export interface TransactionAccountOption {
+  id: string;
+  name: string;
+  kind: AccountKind;
+}
+
+/** Що потрібно формі доходу/витрати: активні рахунки й категорії обох типів (BR-13, BR-15). */
+export interface TransactionFormOptions {
+  accounts: TransactionAccountOption[];
+  /** Варіанти категорій за типом операції: нещодавно використані групи — першими. */
+  categories: Readonly<Record<IncomeExpenseType, CategoryOption[]>>;
+  /** Рахунок за замовчуванням: останній використаний активний, інакше перший; без рахунків — `null`. */
+  defaultAccountId: string | null;
+}
+
+/**
+ * Впорядковує варіанти категорій (у порядку `toCategoryOptions`: батько, далі його підкатегорії)
+ * за останнім використанням (DESIGN.md §6: «останні використані першими»). Групою рухається
+ * батько разом з підкатегоріями; використання підкатегорії піднімає її батька. Групи без
+ * використання лишаються в початковому порядку після використаних; порядок підкатегорій не
+ * змінюється. `recentCategoryIds` — від найновішого; невідомі id ігноруються.
+ */
+export function orderCategoryOptionsByRecentUse(
+  options: readonly CategoryOption[],
+  recentCategoryIds: readonly string[],
+): CategoryOption[] {
+  const groupOf = new Map<string, string>();
+  for (const option of options) groupOf.set(option.id, option.parentId ?? option.id);
+
+  const rank = new Map<string, number>();
+  for (const id of recentCategoryIds) {
+    const group = groupOf.get(id);
+    if (group !== undefined && !rank.has(group)) rank.set(group, rank.size);
+  }
+
+  const groups: { id: string; items: CategoryOption[] }[] = [];
+  const byId = new Map<string, CategoryOption[]>();
+  for (const option of options) {
+    const group = option.parentId ?? option.id;
+    let items = byId.get(group);
+    if (!items) {
+      items = [];
+      byId.set(group, items);
+      groups.push({ id: group, items });
+    }
+    items.push(option);
+  }
+
+  const used = groups
+    .filter((group) => rank.has(group.id))
+    .sort((a, b) => (rank.get(a.id) ?? 0) - (rank.get(b.id) ?? 0));
+  const unused = groups.filter((group) => !rank.has(group.id));
+  return [...used, ...unused].flatMap((group) => group.items);
+}
+
+/** Рахунок за замовчуванням: останній використаний, якщо він серед активних, інакше перший. */
+export function pickDefaultAccountId(
+  accounts: readonly { id: string }[],
+  lastUsedAccountId: string | null,
+): string | null {
+  if (lastUsedAccountId && accounts.some((account) => account.id === lastUsedAccountId)) {
+    return lastUsedAccountId;
+  }
+  return accounts[0]?.id ?? null;
+}

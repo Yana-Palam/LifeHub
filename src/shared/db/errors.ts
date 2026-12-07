@@ -45,3 +45,21 @@ export function isForeignKeyViolation(error: unknown, constraint?: string): bool
 export function isRecordNotFound(error: unknown): boolean {
   return knownError(error, RECORD_NOT_FOUND) !== null;
 }
+
+/** SQLSTATE `check_violation`: CHECK-обмеження або `RAISE EXCEPTION … USING ERRCODE` тригера. */
+const CHECK_VIOLATION_SQLSTATE = "23514";
+
+/**
+ * Чи порушено CHECK-обмеження чи тригер, що повідомляє `check_violation` (SQLSTATE 23514), з
+ * текстом, який містить один із `messages`. Адаптер pg не передає назву обмеження для помилок
+ * тригерів — лише SQLSTATE і повідомлення в `meta.driverAdapterError.cause` (Prisma 7, P2039),
+ * тож тригер розпізнається за текстом його `RAISE EXCEPTION` (TECHNICAL_PLAN §7.3).
+ */
+export function isCheckViolation(error: unknown, messages: readonly string[]): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
+  const cause = (error.meta?.driverAdapterError as { cause?: unknown } | undefined)?.cause as
+    { originalCode?: unknown; originalMessage?: unknown } | undefined;
+  if (cause?.originalCode !== CHECK_VIOLATION_SQLSTATE) return false;
+  const message = typeof cause.originalMessage === "string" ? cause.originalMessage : "";
+  return messages.some((text) => message.includes(text));
+}

@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { Prisma } from "@/generated/prisma/client";
 
-import { isForeignKeyViolation, isRecordNotFound, isUniqueViolation } from "./errors";
+import {
+  isCheckViolation,
+  isForeignKeyViolation,
+  isRecordNotFound,
+  isUniqueViolation,
+} from "./errors";
 
 // Форма помилок — як їх повертає Prisma 7 з @prisma/adapter-pg (перевірено на гілці `test`).
 function prismaError(code: string, constraint?: string, message = "Prisma error") {
@@ -53,5 +58,33 @@ describe("isRecordNotFound", () => {
   it("лише P2025", () => {
     expect(isRecordNotFound(prismaError("P2025"))).toBe(true);
     expect(isRecordNotFound(prismaError("P2002"))).toBe(false);
+  });
+});
+
+describe("isCheckViolation", () => {
+  function checkError(originalCode: unknown, originalMessage: unknown) {
+    return new Prisma.PrismaClientKnownRequestError("Check failed", {
+      code: "P2039",
+      clientVersion: "7",
+      meta: { driverAdapterError: { cause: { originalCode, originalMessage } } },
+    });
+  }
+  const TEXTS = ["того самого типу"] as const;
+
+  it("SQLSTATE 23514 з текстом тригера", () => {
+    expect(
+      isCheckViolation(
+        checkError("23514", "Категорія транзакції має бути того самого типу"),
+        TEXTS,
+      ),
+    ).toBe(true);
+  });
+
+  it("інший текст, інший SQLSTATE, без деталей або не Prisma — ні", () => {
+    expect(isCheckViolation(checkError("23514", "Інше обмеження"), TEXTS)).toBe(false);
+    expect(isCheckViolation(checkError("23505", "того самого типу"), TEXTS)).toBe(false);
+    expect(isCheckViolation(checkError("23514", undefined), TEXTS)).toBe(false);
+    expect(isCheckViolation(prismaError("P2039"), TEXTS)).toBe(false);
+    expect(isCheckViolation(new Error("того самого типу"), TEXTS)).toBe(false);
   });
 });

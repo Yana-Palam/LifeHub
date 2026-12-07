@@ -1,0 +1,73 @@
+"use server";
+
+// Server Actions операцій (TECHNICAL_PLAN §5, roadmap день 15): сесія → Zod → сервіс →
+// `ActionResult`. Клієнтські компоненти імпортують цей файл напряму (не через index.ts), щоб у
+// бандл не потрапили Prisma й сервіси. Аргументи приходять від клієнта — їм не довіряємо.
+import { revalidatePath } from "next/cache";
+
+import { requireUser } from "@/shared/auth";
+import { todayInKyiv } from "@/shared/dates";
+import type { Kopecks } from "@/shared/money";
+import { ConflictError, ok, parseOrThrow, runAction, type ActionResult } from "@/shared/result";
+
+import type { IncomeExpenseType, TransactionFormOptions } from "../domain/transaction";
+import { TRANSACTION_MESSAGES, transactionCreateSchema } from "../schemas/transaction";
+import { getAccountBalances } from "../services/balances";
+import { createTransaction, getTransactionFormOptions } from "../services/transactions";
+
+/** Сторінки, де видно наслідки нової операції: історія (день 16), баланси рахунків, Dashboard. */
+const AFFECTED_PATHS = ["/finance", "/finance/accounts", "/"] as const;
+
+/** Що бачить клієнт після збереження: лише те, що потрібно для повідомлень. */
+export type TransactionActionData = {
+  id: string;
+  type: IncomeExpenseType;
+  amount: Kopecks;
+  accountId: string;
+  /**
+   * Баланс рахунку після витрати (на дату операції або сьогодні — що пізніше), щоб попередити
+   * про від'ємний баланс (USER_FLOWS §2: попередження, але збереження дозволене); для доходу — `null`.
+   */
+  accountBalance: Kopecks | null;
+};
+
+/**
+ * Новий дохід або витрата (FIN-3). Ідемпотентно за `clientRequestId`: повторне надсилання
+ * повертає вже створену операцію без дубля (TECHNICAL_PLAN §5, §10).
+ */
+export async function createTransactionAction(
+  values: unknown,
+): Promise<ActionResult<TransactionActionData>> {
+  await requireUser();
+  const result = await runAction(async (): Promise<TransactionActionData> => {
+    const transaction = await createTransaction(parseOrThrow(transactionCreateSchema, values));
+    if (transaction.type !== "income" && transaction.type !== "expense") {
+      // Ключ уже належить переказу (з дня 18) — форма його не надсилала: це чужий ключ.
+      throw new ConflictError(TRANSACTION_MESSAGES.invalidRequest);
+    }
+    let accountBalance: Kopecks | null = null;
+    if (transaction.type === "expense") {
+      const today = todayInKyiv();
+      const asOf = transaction.date > today ? transaction.date : today;
+      accountBalance = (await getAccountBalances({ asOf })).get(transaction.accountId) ?? null;
+    }
+    return {
+      id: transaction.id,
+      type: transaction.type,
+      amount: transaction.amount,
+      accountId: transaction.accountId,
+      accountBalance,
+    };
+  });
+  if (result.ok) for (const path of AFFECTED_PATHS) revalidatePath(path);
+  return result;
+}
+
+/**
+ * Варіанти для форми операції — щоразу свіжі при відкритті панелі: layout застосунку не
+ * перерендерюється під час клієнтської навігації, тож нові рахунки й категорії інакше не з'явились би.
+ */
+export async function loadTransactionFormAction(): Promise<ActionResult<TransactionFormOptions>> {
+  await requireUser();
+  return ok(await getTransactionFormOptions());
+}

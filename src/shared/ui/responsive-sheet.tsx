@@ -11,6 +11,7 @@ import {
   DialogDescription,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from "@/shared/ui/dialog";
 import {
   Drawer,
@@ -19,24 +20,29 @@ import {
   DrawerDescription,
   DrawerHeader,
   DrawerTitle,
+  DrawerTrigger,
 } from "@/shared/ui/drawer";
 
 /**
  * Панель форми (DESIGN.md §6 «Форма операції»): на телефоні (< 768 px) — скляна висувна панель
  * знизу, на ширших екранах — діалог. Керується ззовні (`open`/`onOpenChange`); вміст
  * монтується лише у відкритому стані, тож форма щоразу починається з актуальних значень.
+ * Необов'язковий `trigger` (кнопка) обгортається в Trigger Radix: він відкриває панель, має
+ * `aria-haspopup`/`aria-expanded`, і після закриття фокус повертається на нього.
  */
 export function ResponsiveSheet({
   open,
   onOpenChange,
   title,
   description,
+  trigger,
   children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
   description?: string;
+  trigger?: ReactNode;
   children: ReactNode;
 }) {
   const desktop = useMediaQuery(DESKTOP_MEDIA_QUERY);
@@ -44,6 +50,7 @@ export function ResponsiveSheet({
   if (desktop) {
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
+        {trigger ? <DialogTrigger asChild>{trigger}</DialogTrigger> : null}
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
@@ -61,6 +68,7 @@ export function ResponsiveSheet({
 
   return (
     <Drawer open={open} onOpenChange={onOpenChange} repositionInputs={false}>
+      {trigger ? <DrawerTrigger asChild>{trigger}</DrawerTrigger> : null}
       <DrawerContent className="mx-auto max-h-[92dvh]! w-full max-w-lg rounded-t-sheet! border-glass-border bg-glass-strong shadow-glass glass-blur-strong">
         <DrawerHeader className="relative px-5 pt-3 pb-2 text-left!">
           <DrawerTitle className="text-xl/7 font-bold">{title}</DrawerTitle>

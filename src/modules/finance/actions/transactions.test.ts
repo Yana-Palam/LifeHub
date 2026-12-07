@@ -1,0 +1,168 @@
+// Server Actions операцій (TECHNICAL_PLAN §5): сесія перевіряється до сервісу, ввід — схемою,
+// revalidatePath — лише після успіху; баланс — лише після витрати. Сервіси замінено моками.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ValidationError } from "@/shared/result";
+
+const mocks = vi.hoisted(() => ({
+  requireUser: vi.fn(),
+  revalidatePath: vi.fn(),
+  createTransaction: vi.fn(),
+  getTransactionFormOptions: vi.fn(),
+  getAccountBalances: vi.fn(),
+  todayInKyiv: vi.fn(),
+}));
+
+vi.mock("@/shared/auth", () => ({ requireUser: mocks.requireUser }));
+vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
+vi.mock("@/shared/dates", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/shared/dates")>()),
+  todayInKyiv: mocks.todayInKyiv,
+}));
+vi.mock("../services/transactions", () => ({
+  createTransaction: mocks.createTransaction,
+  getTransactionFormOptions: mocks.getTransactionFormOptions,
+}));
+vi.mock("../services/balances", () => ({ getAccountBalances: mocks.getAccountBalances }));
+
+import { createTransactionAction, loadTransactionFormAction } from "./transactions";
+
+const ACCOUNT = "0192f5b4-7a3c-7cc1-8f00-000000000001";
+const CATEGORY = "0192f5b4-7a3c-7cc1-8f00-000000000002";
+const REQUEST = "3b241101-e2bb-4255-8caf-4136c566a962";
+const ID = "0192f5b4-7a3c-7cc1-8f00-000000000009";
+
+const VALUES = {
+  type: "expense",
+  amount: "350",
+  date: "2026-12-07",
+  accountId: ACCOUNT,
+  categoryId: CATEGORY,
+  description: " Кава ",
+  clientRequestId: REQUEST,
+};
+
+const STORED = {
+  id: ID,
+  type: "expense",
+  amount: 35_000,
+  date: "2026-12-07",
+  accountId: ACCOUNT,
+  toAccountId: null,
+  categoryId: CATEGORY,
+  description: "Кава",
+  clientRequestId: REQUEST,
+};
+
+class RedirectSignal extends Error {}
+
+beforeEach(() => {
+  for (const mock of Object.values(mocks)) mock.mockReset();
+  mocks.requireUser.mockResolvedValue({ id: "user" });
+  mocks.todayInKyiv.mockReturnValue("2026-12-07");
+  mocks.getAccountBalances.mockResolvedValue(new Map([[ACCOUNT, -5_000]]));
+});
+
+describe("сесія", () => {
+  it.each([
+    ["createTransactionAction", () => createTransactionAction(VALUES)],
+    ["loadTransactionFormAction", () => loadTransactionFormAction()],
+  ])("%s без сесії — редірект guard'а, сервіси не викликаються", async (_name, call) => {
+    mocks.requireUser.mockRejectedValue(new RedirectSignal("NEXT_REDIRECT"));
+    await expect(call()).rejects.toBeInstanceOf(RedirectSignal);
+    expect(mocks.createTransaction).not.toHaveBeenCalled();
+    expect(mocks.getTransactionFormOptions).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+});
+
+describe("createTransactionAction", () => {
+  it("розбирає ввід схемою; витрата — з балансом рахунку; оновлює сторінки", async () => {
+    mocks.createTransaction.mockResolvedValue(STORED);
+    await expect(createTransactionAction(VALUES)).resolves.toEqual({
+      ok: true,
+      data: { id: ID, type: "expense", amount: 35_000, accountId: ACCOUNT, accountBalance: -5_000 },
+    });
+    expect(mocks.createTransaction).toHaveBeenCalledWith({
+      type: "expense",
+      amount: 35_000,
+      date: "2026-12-07",
+      accountId: ACCOUNT,
+      categoryId: CATEGORY,
+      description: "Кава",
+      clientRequestId: REQUEST,
+    });
+    expect(mocks.getAccountBalances).toHaveBeenCalledWith({ asOf: "2026-12-07" });
+    expect(mocks.revalidatePath.mock.calls.map(([path]) => path)).toEqual([
+      "/finance",
+      "/finance/accounts",
+      "/",
+    ]);
+  });
+
+  it("витрата з майбутньою датою — баланс на дату операції", async () => {
+    mocks.createTransaction.mockResolvedValue({ ...STORED, date: "2027-01-10" });
+    await createTransactionAction({ ...VALUES, date: "2027-01-10" });
+    expect(mocks.getAccountBalances).toHaveBeenCalledWith({ asOf: "2027-01-10" });
+  });
+
+  it("дохід — без запиту балансу", async () => {
+    mocks.createTransaction.mockResolvedValue({ ...STORED, type: "income" });
+    const result = await createTransactionAction({ ...VALUES, type: "income" });
+    expect(result).toMatchObject({ ok: true, data: { type: "income", accountBalance: null } });
+    expect(mocks.getAccountBalances).not.toHaveBeenCalled();
+  });
+
+  it("некоректний ввід — помилки полів, сервіс і revalidatePath не викликаються", async () => {
+    const result = await createTransactionAction({ ...VALUES, amount: "0", categoryId: "" });
+    expect(result).toMatchObject({
+      ok: false,
+      error: {
+        code: "validation",
+        fieldErrors: {
+          amount: ["Сума має бути більшою за 0"],
+          categoryId: ["Оберіть категорію"],
+        },
+      },
+    });
+    expect(mocks.createTransaction).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("доменна помилка сервісу — невдалий результат без revalidatePath", async () => {
+    mocks.createTransaction.mockRejectedValue(
+      new ValidationError({ accountId: ["Рахунок в архіві — оберіть інший"] }),
+    );
+    await expect(createTransactionAction(VALUES)).resolves.toMatchObject({
+      ok: false,
+      error: { fieldErrors: { accountId: ["Рахунок в архіві — оберіть інший"] } },
+    });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("ключ уже належить переказу — конфлікт, а не дані переказу", async () => {
+    mocks.createTransaction.mockResolvedValue({ ...STORED, type: "transfer", categoryId: null });
+    await expect(createTransactionAction(VALUES)).resolves.toMatchObject({
+      ok: false,
+      error: { code: "conflict" },
+    });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("недоменна помилка (збій БД) прокидається далі", async () => {
+    mocks.createTransaction.mockRejectedValue(new Error("connection refused"));
+    await expect(createTransactionAction(VALUES)).rejects.toThrow("connection refused");
+  });
+});
+
+describe("loadTransactionFormAction", () => {
+  it("повертає варіанти сервісу", async () => {
+    const options = {
+      accounts: [],
+      categories: { expense: [], income: [] },
+      defaultAccountId: null,
+    };
+    mocks.getTransactionFormOptions.mockResolvedValue(options);
+    await expect(loadTransactionFormAction()).resolves.toEqual({ ok: true, data: options });
+  });
+});

@@ -1,6 +1,7 @@
 "use client";
 
 import { Plus } from "lucide-react";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -30,8 +31,11 @@ function TabLink({ item, active }: { item: MobileTabItem; active: boolean }) {
   );
 }
 
-/** Плаваюча скляна нижня панель для телефона (< 768 px), DESIGN.md §5. */
-export function BottomNav() {
+/**
+ * Плаваюча скляна нижня панель для телефона (< 768 px), DESIGN.md §5. `operationForm` — вміст
+ * панелі «Нова операція» (форма з модуля finance передається з layout: shared модулі не імпортує).
+ */
+export function BottomNav({ operationForm }: { operationForm?: ReactNode }) {
   const pathname = usePathname();
   const activeTab = findActiveTab(pathname);
 
@@ -55,7 +59,9 @@ export function BottomNav() {
                 <Plus className="size-[26px]" strokeWidth={2.5} aria-hidden="true" />
               </button>
             }
-          />
+          >
+            {operationForm}
+          </NewOperationDrawer>
         </div>
         {MOBILE_TABS_RIGHT.map((item) => (
           <TabLink key={item.tab} item={item} active={activeTab === item.tab} />
