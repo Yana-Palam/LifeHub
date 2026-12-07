@@ -162,6 +162,11 @@ dashboard, ai ──► (читають публічні сервіси всіх
 - `food.buildShoppingNeeds()` → (P1) `pantry.getAvailable()` → `shopping.addItemsFromMealPlan(..., tx)`.
 - `travel.getTripActuals(tripId)` → `finance.sumExpensesByTrip(tripId)`.
 
+**Перевірка меж (день 14, модуль `finance`):** інші частини застосунку (сторінки `src/app`, `prisma/seed.ts`) беруть сервіси й типи лише з `index.ts`, компоненти — напряму з файлів (§4); `domain/` без I/O; кожна Server Action починається з `requireUser()`. Integration-тести свідомо імпортують `repository/` напряму (перевірка запитів і підміна для тестів збоїв). Відомі відхилення, які прибирає день 27 (TD-5, чистка `finance`; перший пункт — раніше, на дні 15, разом з `Transaction_category_kind_check`):
+- `services/categories.ts` імпортує `Prisma` і сам розбирає помилку адаптера pg (`isHierarchyViolation`: SQLSTATE 23514 + текст тригера) — місце для цього в `shared/db` поруч з `isUniqueViolation`; день 15 так само розпізнаватиме тригер `Transaction_category_kind_check`, тож спільний помічник варто зробити тоді, а не дублювати розбір.
+- `services/seed-starter-categories.ts` пише в `Category` через Prisma напряму, без `repository/` (сид отримує власний `PrismaClient` і відкриває транзакцію з advisory lock).
+- `components/categories-view.tsx` і `category-form.tsx` беруть `UNEXPECTED_ERROR_MESSAGE` з `components/account-form.tsx` — спільний текст варто винести в окремий файл модуля.
+
 ## 4. Frontend Architecture
 
 - **Server Components за замовчуванням** для читання даних (списки, Dashboard, звіти). Дані беруться з сервісів модулів напряму на сервері.
@@ -207,9 +212,10 @@ dashboard, ai ──► (читають публічні сервіси всіх
 | Сутність | Ключові поля | Модуль |
 |---|---|---|
 | User | email, passwordHash | auth |
+| LoginAttempt | email (нормалізований), createdAt — лише невдалі спроби входу, без FK на User (§8, день 5) | auth |
 | Account | name, kind (`cash`/`bank`/`savings`), openingBalance (коп., може бути < 0), openingDate (`DATE`), sortOrder, archivedAt | finance |
 | Category | name, kind (`income`/`expense`), parentId? (лише верхній рівень, той самий kind), sortOrder, archivedAt | finance |
-| **Transaction** | type (`income`/`expense`/`transfer`), amount (коп., > 0), date, accountId, toAccountId? (лише transfer), categoryId? (не для transfer), description, tripId?, purchaseId? (unique), recurringPaymentId?, occurrenceDate?, clientRequestId (unique) | finance |
+| **Transaction** | type (`income`/`expense`/`transfer`), amount (коп., > 0), date, accountId, toAccountId? (лише transfer), categoryId? (не для transfer), description? (null — без опису), tripId?, purchaseId? (unique), recurringPaymentId?, occurrenceDate?, clientRequestId (unique) | finance |
 | MonthlyBudget | month (`YYYY-MM`, unique) | finance |
 | BudgetLine | budgetId, categoryId, planned (коп.); unique(budgetId, categoryId) | finance |
 | RecurringPayment (P1) | name, type, amount, accountId, categoryId, frequency, interval, startDate, endDate?, archivedAt | finance |
@@ -241,7 +247,8 @@ dashboard, ai ──► (читають публічні сервіси всіх
 ### 7.2. Зв'язки
 
 ```
-Account 1─* Transaction *─1 Category (self 1─* підкатегорії)
+Account 1─* Transaction *─0..1 Category (лише income/expense; у transfer категорії немає)
+Category 1─* Category (parentId, підкатегорії)
 Account 1─* Transaction (toAccount, лише transfer)
 Transaction *─0..1 Trip ; Transaction 0..1─0..1 Purchase ; Transaction *─0..1 RecurringPayment
 MonthlyBudget 1─* BudgetLine *─1 Category
