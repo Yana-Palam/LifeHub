@@ -17,5 +17,10 @@ export {
 } from "./iso-date";
 export { KYIV_TIME_ZONE, todayInKyiv, toKyivDate } from "./kyiv";
 export { addDays, isWithinRange, monthBounds, weekBounds, type DateRange } from "./calendar";
-export { formatDate, INVALID_DISPLAY_FORMAT_MESSAGE, parseDisplayDate } from "./format";
+export {
+  formatDate,
+  formatDayHeading,
+  INVALID_DISPLAY_FORMAT_MESSAGE,
+  parseDisplayDate,
+} from "./format";
 export { fromDbDate, toDbDate } from "./db";

@@ -3,6 +3,7 @@
 // День 11: категорії — типи, дерево й варіанти вибору, схеми, сервіс.
 // День 13: баланс рахунку — формула (domain) і SQL-агрегація (сервіс балансів).
 // День 15: дохід і витрата — типи, схема, ідемпотентне створення, варіанти форми.
+// День 16: історія операцій — курсорна пагінація, групування за датою, підсумки днів.
 // Клієнтські компоненти імпортують схеми з "./schemas/account" напряму (без сервісів і Prisma).
 // UI модуля (components/, день 10) сторінки в src/app імпортують напряму з файлів компонентів:
 // index.ts лишається без React і Server Actions, бо його імпортують сид і integration-тести.
@@ -34,6 +35,18 @@ export {
   type TransactionFormOptions,
   type TransactionType,
 } from "./domain/transaction";
+export {
+  appendHistoryItems,
+  encodeHistoryCursor,
+  groupHistoryByDate,
+  HISTORY_PAGE_SIZE,
+  parseHistoryCursor,
+  signedHistoryAmount,
+  type HistoryCursor,
+  type HistoryDayGroup,
+  type HistoryItem,
+  type HistoryPage,
+} from "./domain/transaction-history";
 export {
   buildCategoryTree,
   CATEGORY_KIND_LABELS,
@@ -114,3 +127,5 @@ export {
   getTransactionFormOptions,
   TRANSACTION_ERRORS,
 } from "./services/transactions";
+export { HISTORY_MESSAGES, historyCursorSchema } from "./schemas/transaction-history";
+export { listTransactionHistory, type HistoryOptions } from "./services/transaction-history";

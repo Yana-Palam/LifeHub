@@ -131,3 +131,52 @@ test("операція: витрата й дохід зберігаються й
   const row = page.getByRole("button", { name: new RegExp(`^${account},`) });
   await expect(row).toContainText(amount("849,50 ₴"));
 });
+
+test("історія: збережені операції — у групі «Сьогодні» з сумами зі знаком", async ({
+  page,
+}, testInfo) => {
+  const project = testInfo.project.name;
+  const account = `Історія ${project}`;
+  const books = `Книжки ${project}`;
+  const bonus = `Бонус ${project}`;
+
+  const accountDialog = await openDialog(
+    page,
+    page.getByRole("button", { name: "Додати рахунок" }).first(),
+    "Новий рахунок",
+  );
+  await accountDialog.getByLabel("Назва").fill(account);
+  await accountDialog.getByLabel("Початковий баланс").fill("0");
+  await accountDialog.getByRole("button", { name: "Додати рахунок" }).click();
+  await expect(page.getByText(`Рахунок «${account}» створено`)).toBeVisible();
+  await createCategory(page, books, "Витрата");
+  await createCategory(page, bonus, "Дохід");
+
+  let sheet = await openNewOperation(page);
+  await sheet.getByLabel("Сума").fill("1234.56");
+  await sheet.getByRole("button", { name: books, exact: true }).click();
+  await sheet.getByRole("button", { name: account, exact: true }).click();
+  await sheet.getByLabel("Опис").fill(`Словник ${project}`);
+  await sheet.getByRole("button", { name: "Зберегти витрату" }).click();
+  await expect(page.getByText(amount("Витрату 1 234,56 ₴ збережено"))).toBeVisible();
+  await expect(sheet).toBeHidden();
+
+  sheet = await openNewOperation(page);
+  await sheet.getByRole("radio", { name: "Дохід" }).click();
+  await sheet.getByLabel("Сума").fill("500");
+  await sheet.getByRole("button", { name: bonus, exact: true }).click();
+  await sheet.getByRole("button", { name: account, exact: true }).click();
+  await sheet.getByRole("button", { name: "Зберегти дохід" }).click();
+  await expect(page.getByText(amount("Дохід 500,00 ₴ збережено"))).toBeVisible();
+
+  await page.goto("/finance");
+  const today = page.getByRole("region", { name: /^Сьогодні, \d{1,2} / });
+  // Витрата — з описом як назвою; дохід без опису — назва категорії; підпис «Категорія · Рахунок».
+  const expense = today.getByRole("listitem").filter({ hasText: `Словник ${project}` });
+  await expect(expense).toContainText(`${books} · ${account}`);
+  await expect(expense).toContainText(amount("−1 234,56 ₴"));
+  const income = today.getByRole("listitem").filter({ hasText: `${bonus} · ${account}` });
+  await expect(income).toContainText(amount("\\+500,00 ₴"));
+  // Новіша операція — вище (у межах дня — за часом внесення).
+  await expect(today.getByRole("listitem").first()).toContainText(`${bonus} · ${account}`);
+});

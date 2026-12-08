@@ -36,3 +36,63 @@ export function parseDisplayDate(input: string): ParseDateResult {
     `${match[3]}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}` as IsoDate;
   return { ok: true, value };
 }
+
+/** Назви днів тижня; індекс — `getUTCDay()` (0 — неділя). Апостроф — `ʼ`, як у макетах. */
+const WEEKDAY_NAMES = [
+  "Неділя",
+  "Понеділок",
+  "Вівторок",
+  "Середа",
+  "Четвер",
+  "Пʼятниця",
+  "Субота",
+] as const;
+
+/** Місяці в родовому відмінку («24 листопада»); індекс — місяць − 1. */
+const MONTH_GENITIVE_NAMES = [
+  "січня",
+  "лютого",
+  "березня",
+  "квітня",
+  "травня",
+  "червня",
+  "липня",
+  "серпня",
+  "вересня",
+  "жовтня",
+  "листопада",
+  "грудня",
+] as const;
+
+/** Різниця в днях `date − today` (календарні дати без часу — арифметика в UTC). */
+function daysBetween(today: IsoDate, date: IsoDate): number {
+  const toUtc = (value: IsoDate) => {
+    const { year, month, day } = isoDateParts(value);
+    const result = new Date(0);
+    result.setUTCFullYear(year, month - 1, day);
+    return result.getTime();
+  };
+  return Math.round((toUtc(date) - toUtc(today)) / 86_400_000);
+}
+
+/**
+ * Заголовок дня в списках (історія операцій, DESIGN.md §7): «Сьогодні, 24 листопада»,
+ * «Вчора, 23 листопада», «Завтра, 25 листопада», інакше «Пʼятниця, 20 листопада». Рік
+ * дописується, якщо він не збігається з роком `today`: «Пʼятниця, 20 листопада 2025».
+ * `today` — сьогодні за Києвом (`todayInKyiv()`), щоб сервер і клієнт показували однаково.
+ */
+export function formatDayHeading(date: IsoDate, today: IsoDate): string {
+  const { year, month, day } = isoDateParts(date);
+  const offset = daysBetween(today, date);
+  let prefix: string;
+  if (offset === 0) prefix = "Сьогодні";
+  else if (offset === -1) prefix = "Вчора";
+  else if (offset === 1) prefix = "Завтра";
+  else {
+    const weekday = new Date(0);
+    weekday.setUTCFullYear(year, month - 1, day);
+    prefix = WEEKDAY_NAMES[weekday.getUTCDay()];
+  }
+  const sameYear = isoDateParts(today).year === year;
+  return `${prefix}, ${day} ${MONTH_GENITIVE_NAMES[month - 1]}${sameYear ? "" : ` ${year}`}`;
+}

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   DATE_MESSAGES,
   formatDate,
+  formatDayHeading,
   INVALID_DISPLAY_FORMAT_MESSAGE,
   parseDisplayDate,
   toIsoDate,
@@ -56,4 +57,58 @@ describe("parseDisplayDate", () => {
       expect(parseDisplayDate(formatDate(iso))).toEqual({ ok: true, value: iso });
     },
   );
+});
+
+describe("formatDayHeading", () => {
+  const today = toIsoDate("2026-11-24"); // вівторок
+
+  it.each([
+    ["2026-11-24", "Сьогодні, 24 листопада"],
+    ["2026-11-23", "Вчора, 23 листопада"],
+    ["2026-11-25", "Завтра, 25 листопада"],
+    ["2026-11-20", "Пʼятниця, 20 листопада"],
+    ["2026-11-22", "Неділя, 22 листопада"],
+    ["2026-11-16", "Понеділок, 16 листопада"],
+    ["2026-11-17", "Вівторок, 17 листопада"],
+    ["2026-11-18", "Середа, 18 листопада"],
+    ["2026-11-19", "Четвер, 19 листопада"],
+    ["2026-11-21", "Субота, 21 листопада"],
+    ["2026-12-31", "Четвер, 31 грудня"],
+    ["2026-01-01", "Четвер, 1 січня"],
+    ["2025-11-20", "Четвер, 20 листопада 2025"],
+    ["2027-03-01", "Понеділок, 1 березня 2027"],
+  ])("%s → %s", (date, expected) => {
+    expect(formatDayHeading(toIsoDate(date), today)).toBe(expected);
+  });
+
+  it("«Вчора» і «Завтра» через межу року — з роком", () => {
+    expect(formatDayHeading(toIsoDate("2025-12-31"), toIsoDate("2026-01-01"))).toBe(
+      "Вчора, 31 грудня 2025",
+    );
+    expect(formatDayHeading(toIsoDate("2027-01-01"), toIsoDate("2026-12-31"))).toBe(
+      "Завтра, 1 січня 2027",
+    );
+  });
+
+  it("усі місяці — у родовому відмінку", () => {
+    const months = Array.from({ length: 12 }, (_, index) =>
+      formatDayHeading(toIsoDate(`2026-${String(index + 1).padStart(2, "0")}-10`), today)
+        .split(" ")
+        .at(-1),
+    );
+    expect(months).toEqual([
+      "січня",
+      "лютого",
+      "березня",
+      "квітня",
+      "травня",
+      "червня",
+      "липня",
+      "серпня",
+      "вересня",
+      "жовтня",
+      "листопада",
+      "грудня",
+    ]);
+  });
 });
