@@ -29,6 +29,7 @@ import {
   type TransactionCreateFormValues,
   type TransactionCreateInput,
 } from "../schemas/transaction";
+import { categoryDotClass } from "./category-color";
 
 const FIELDS = ["type", "amount", "date", "accountId", "categoryId", "description"] as const;
 type FieldName = (typeof FIELDS)[number];
@@ -48,25 +49,6 @@ const SAVE_LABELS: Readonly<Record<IncomeExpenseType, string>> = {
   expense: "Зберегти витрату",
   income: "Зберегти дохід",
 };
-
-/** Кольори категорій (DESIGN.md §2.4, без «інше»): закріплені за категорією, не за позицією. */
-const CATEGORY_DOT_CLASSES = [
-  "bg-chart-1",
-  "bg-chart-2",
-  "bg-chart-3",
-  "bg-chart-4",
-  "bg-chart-5",
-  "bg-chart-6",
-] as const;
-
-/** Стабільний колір за id: порядок чипів змінюється (останні використані першими), колір — ні. */
-function categoryDotClass(id: string): string {
-  let hash = 0;
-  for (let index = 0; index < id.length; index += 1) {
-    hash = (hash * 31 + id.charCodeAt(index)) % 1_000_003;
-  }
-  return CATEGORY_DOT_CLASSES[hash % CATEGORY_DOT_CLASSES.length];
-}
 
 /** Групи категорій типу операції (батько + підкатегорії) у порядку варіантів сервісу. */
 function categoryGroups(options: TransactionFormOptions, type: IncomeExpenseType) {

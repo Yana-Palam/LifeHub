@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   createTransaction: vi.fn(),
   getTransactionFormOptions: vi.fn(),
   getAccountBalances: vi.fn(),
+  listTransactionHistory: vi.fn(),
   todayInKyiv: vi.fn(),
 }));
 
@@ -24,8 +25,15 @@ vi.mock("../services/transactions", () => ({
   getTransactionFormOptions: mocks.getTransactionFormOptions,
 }));
 vi.mock("../services/balances", () => ({ getAccountBalances: mocks.getAccountBalances }));
+vi.mock("../services/transaction-history", () => ({
+  listTransactionHistory: mocks.listTransactionHistory,
+}));
 
-import { createTransactionAction, loadTransactionFormAction } from "./transactions";
+import {
+  createTransactionAction,
+  loadTransactionFormAction,
+  loadTransactionHistoryAction,
+} from "./transactions";
 
 const ACCOUNT = "0192f5b4-7a3c-7cc1-8f00-000000000001";
 const CATEGORY = "0192f5b4-7a3c-7cc1-8f00-000000000002";
@@ -67,11 +75,13 @@ describe("сесія", () => {
   it.each([
     ["createTransactionAction", () => createTransactionAction(VALUES)],
     ["loadTransactionFormAction", () => loadTransactionFormAction()],
+    ["loadTransactionHistoryAction", () => loadTransactionHistoryAction(`2026-12-07_${ID}`)],
   ])("%s без сесії — редірект guard'а, сервіси не викликаються", async (_name, call) => {
     mocks.requireUser.mockRejectedValue(new RedirectSignal("NEXT_REDIRECT"));
     await expect(call()).rejects.toBeInstanceOf(RedirectSignal);
     expect(mocks.createTransaction).not.toHaveBeenCalled();
     expect(mocks.getTransactionFormOptions).not.toHaveBeenCalled();
+    expect(mocks.listTransactionHistory).not.toHaveBeenCalled();
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 });
@@ -165,4 +175,29 @@ describe("loadTransactionFormAction", () => {
     mocks.getTransactionFormOptions.mockResolvedValue(options);
     await expect(loadTransactionFormAction()).resolves.toEqual({ ok: true, data: options });
   });
+});
+
+describe("loadTransactionHistoryAction", () => {
+  it("розбирає курсор і повертає сторінку сервісу", async () => {
+    const page = { items: [], dayTotals: {}, nextCursor: null };
+    mocks.listTransactionHistory.mockResolvedValue(page);
+    await expect(loadTransactionHistoryAction(`2026-12-07_${ID}`)).resolves.toEqual({
+      ok: true,
+      data: page,
+    });
+    expect(mocks.listTransactionHistory).toHaveBeenCalledWith({
+      cursor: { date: "2026-12-07", id: ID },
+    });
+  });
+
+  it.each([[undefined], [""], ["2026-12-07"], [`2026-12-07_${ID}' OR 1=1`], [{ date: "x" }]])(
+    "некоректний курсор %j — помилка валідації, сервіс не викликається",
+    async (cursor) => {
+      await expect(loadTransactionHistoryAction(cursor)).resolves.toMatchObject({
+        ok: false,
+        error: { code: "validation" },
+      });
+      expect(mocks.listTransactionHistory).not.toHaveBeenCalled();
+    },
+  );
 });

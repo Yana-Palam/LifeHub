@@ -11,8 +11,11 @@ import type { Kopecks } from "@/shared/money";
 import { ConflictError, ok, parseOrThrow, runAction, type ActionResult } from "@/shared/result";
 
 import type { IncomeExpenseType, TransactionFormOptions } from "../domain/transaction";
+import type { HistoryPage } from "../domain/transaction-history";
 import { TRANSACTION_MESSAGES, transactionCreateSchema } from "../schemas/transaction";
+import { historyCursorSchema } from "../schemas/transaction-history";
 import { getAccountBalances } from "../services/balances";
+import { listTransactionHistory } from "../services/transaction-history";
 import { createTransaction, getTransactionFormOptions } from "../services/transactions";
 
 /** Сторінки, де видно наслідки нової операції: історія (день 16), баланси рахунків, Dashboard. */
@@ -70,4 +73,17 @@ export async function createTransactionAction(
 export async function loadTransactionFormAction(): Promise<ActionResult<TransactionFormOptions>> {
   await requireUser();
   return ok(await getTransactionFormOptions());
+}
+
+/**
+ * Наступна сторінка історії операцій (roadmap день 16) після курсора, який клієнт отримав з
+ * попередньої сторінки. Некоректний курсор — `ValidationError` (сторінку треба оновити).
+ */
+export async function loadTransactionHistoryAction(
+  cursor: unknown,
+): Promise<ActionResult<HistoryPage>> {
+  await requireUser();
+  return runAction(() =>
+    listTransactionHistory({ cursor: parseOrThrow(historyCursorSchema, cursor) }),
+  );
 }
