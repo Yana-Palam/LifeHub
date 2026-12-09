@@ -2,12 +2,13 @@
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Controller, useForm, useWatch, type FieldPath } from "react-hook-form";
 
 import { newRequestId } from "@/shared/lib/request-id";
 import { cn } from "@/shared/lib/utils";
 import { todayInKyiv } from "@/shared/dates";
+import { kopecksToMoneyInput } from "@/shared/money";
 import { FORM_ERROR_KEY, type ActionResult } from "@/shared/result";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
@@ -15,13 +16,18 @@ import { Label } from "@/shared/ui/label";
 import { MoneyInput } from "@/shared/ui/money-input";
 import { ToggleGroup, ToggleGroupItem } from "@/shared/ui/toggle-group";
 
-import { createTransactionAction, type TransactionActionData } from "../actions/transactions";
+import {
+  createTransactionAction,
+  updateTransactionAction,
+  type TransactionActionData,
+} from "../actions/transactions";
 import { groupCategoryOptions, type CategoryOption } from "../domain/category";
 import {
   INCOME_EXPENSE_TYPES,
   TRANSACTION_DESCRIPTION_MAX_LENGTH,
   TRANSACTION_TYPE_LABELS,
   type IncomeExpenseType,
+  type TransactionEditData,
   type TransactionFormOptions,
 } from "../domain/transaction";
 import {
@@ -44,6 +50,16 @@ function isField(key: string): key is FieldName {
  */
 export const TRANSACTION_RETRY_MESSAGE =
   "Не вдалося отримати відповідь сервера. Натисніть «Зберегти» ще раз — операцію не буде задубльовано.";
+
+/** Збій мережі під час зміни: повторне збереження тих самих значень безпечне. */
+export const TRANSACTION_UPDATE_RETRY_MESSAGE =
+  "Не вдалося отримати відповідь сервера. Натисніть «Зберегти зміни» ще раз.";
+
+/** Що потрібно формі в режимі редагування (день 17): операція й поточні архівні елементи. */
+export type TransactionFormEdit = Pick<
+  TransactionEditData,
+  "transaction" | "archivedAccount" | "archivedCategory"
+>;
 
 const SAVE_LABELS: Readonly<Record<IncomeExpenseType, string>> = {
   expense: "Зберегти витрату",
@@ -70,14 +86,27 @@ function selectedParentId(
  * категорій (підкатегорії — другим рядком під вибраною), чипи рахунку, дата й опис. Та сама
  * Zod-схема, що й у Server Action. `clientRequestId` створюється при відкритті форми й не
  * змінюється між повторами — повторне надсилання (зокрема після збою мережі) не створить дубль.
+ *
+ * З `edit` (день 17, USER_FLOWS §4) — зміна наявної операції: поля заповнені, тип показано, але
+ * не змінюється; поточні архівні рахунок чи категорію показано окремим чипом «в архіві» — їх
+ * можна лишити, але інший архівний елемент обрати не можна (PRODUCT Q17).
  */
 export function TransactionForm({
   options,
+  edit,
   onSaved,
+  onNotFound,
+  onSubmittingChange,
   onNavigate,
 }: {
   options: TransactionFormOptions;
+  /** Режим редагування наявної операції; без нього — нова операція. */
+  edit?: TransactionFormEdit;
   onSaved: (data: TransactionActionData) => void;
+  /** Редагування: операції вже немає (видалено в іншій вкладці) — замість помилки у формі. */
+  onNotFound?: () => void;
+  /** Стан надсилання — щоб панель вимикала «Видалити», поки зберігаються зміни. */
+  onSubmittingChange?: (submitting: boolean) => void;
   /** Перехід за посиланням з форми (додати рахунок чи категорію) — закрити панель. */
   onNavigate: () => void;
 }) {
@@ -88,15 +117,27 @@ export function TransactionForm({
   const [clientRequestId] = useState(() => newRequestId());
   const form = useForm<TransactionCreateFormValues, unknown, TransactionCreateInput>({
     resolver: zodResolver(transactionCreateSchema),
-    defaultValues: {
-      type: "expense",
-      amount: "",
-      date: todayInKyiv(),
-      accountId: options.defaultAccountId ?? "",
-      categoryId: "",
-      description: "",
-      clientRequestId,
-    },
+    // У редагуванні схема та сама: поля перевіряються однаково, а `type` і `clientRequestId`
+    // сервер для зміни не приймає (`transactionUpdateSchema`).
+    defaultValues: edit
+      ? {
+          type: edit.transaction.type,
+          amount: kopecksToMoneyInput(edit.transaction.amount),
+          date: edit.transaction.date,
+          accountId: edit.transaction.accountId,
+          categoryId: edit.transaction.categoryId,
+          description: edit.transaction.description ?? "",
+          clientRequestId,
+        }
+      : {
+          type: "expense",
+          amount: "",
+          date: todayInKyiv(),
+          accountId: options.defaultAccountId ?? "",
+          categoryId: "",
+          description: "",
+          clientRequestId,
+        },
     mode: "onTouched",
   });
   const {
@@ -111,20 +152,32 @@ export function TransactionForm({
   const type = useWatch({ control, name: "type" }) as IncomeExpenseType;
   const categoryId = useWatch({ control, name: "categoryId" });
 
+  useEffect(() => {
+    onSubmittingChange?.(isSubmitting || saved);
+  }, [isSubmitting, saved, onSubmittingChange]);
+
   const onSubmit = handleSubmit(async () => {
     // Серверу — сирі значення полів: він розбирає їх тією ж схемою сам.
     const values = getValues();
     let result: ActionResult<TransactionActionData>;
     try {
-      result = await createTransactionAction(values);
+      result = edit
+        ? await updateTransactionAction(edit.transaction.id, values)
+        : await createTransactionAction(values);
     } catch {
       // Ключ лишається тим самим: якщо операцію все ж збережено, повтор її не задублює.
-      setError("root", { message: TRANSACTION_RETRY_MESSAGE });
+      setError("root", {
+        message: edit ? TRANSACTION_UPDATE_RETRY_MESSAGE : TRANSACTION_RETRY_MESSAGE,
+      });
       return;
     }
     if (result.ok) {
       setSaved(true);
       onSaved(result.data);
+      return;
+    }
+    if (edit && onNotFound && result.error.code === "not_found") {
+      onNotFound();
       return;
     }
     const { fieldErrors, message } = result.error;
@@ -151,7 +204,7 @@ export function TransactionForm({
   const describedBy = (name: FieldName) =>
     fieldError(name) ? `transaction-${name}-error` : undefined;
 
-  if (options.accounts.length === 0) {
+  if (options.accounts.length === 0 && !edit?.archivedAccount) {
     return (
       <div className="flex flex-col items-center gap-3 rounded-card bg-card px-5 py-8 text-center text-card-foreground shadow-card dark:border">
         <p className="text-base/[22px] font-bold">Спершу додайте рахунок</p>
@@ -171,6 +224,8 @@ export function TransactionForm({
   const groups = categoryGroups(options, type);
   const parentId = selectedParentId(categoryOptions, categoryId);
   const children = groups.find((group) => group.parent.id === parentId)?.children ?? [];
+  const archivedCategory = edit?.archivedCategory ?? null;
+  const archivedAccount = edit?.archivedAccount ?? null;
 
   return (
     <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
@@ -178,28 +233,41 @@ export function TransactionForm({
         control={control}
         name="type"
         render={({ field }) => (
-          <ToggleGroup
-            type="single"
-            aria-label="Тип операції"
-            value={field.value}
-            onValueChange={(value) => {
-              // Повторний тап по вибраному не знімає вибір; категорія іншого типу — скидається (BR-13).
-              if (!value || value === field.value) return;
-              field.onChange(value);
-              setValue("categoryId", "", { shouldValidate: false });
-            }}
-            className="grid w-full grid-cols-2 gap-1 rounded-[14px] bg-muted p-1"
-          >
-            {INCOME_EXPENSE_TYPES.map((value) => (
-              <ToggleGroupItem
-                key={value}
-                value={value}
-                className="h-10 rounded-[10px]! text-sm font-bold text-muted-foreground transition-[background-color,color,box-shadow] duration-(--dur-base) hover:bg-transparent hover:text-foreground data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-card dark:data-[state=on]:bg-input"
+          <div className="flex flex-col gap-1.5">
+            <ToggleGroup
+              type="single"
+              aria-label="Тип операції"
+              // Тип наявної операції не змінюється (USER_FLOWS §4): лише видалити й створити нову.
+              disabled={Boolean(edit)}
+              aria-describedby={edit ? "transaction-type-hint" : undefined}
+              value={field.value}
+              onValueChange={(value) => {
+                // Повторний тап по вибраному не знімає вибір; категорія іншого типу — скидається (BR-13).
+                if (!value || value === field.value) return;
+                field.onChange(value);
+                setValue("categoryId", "", { shouldValidate: false });
+              }}
+              className="grid w-full grid-cols-2 gap-1 rounded-[14px] bg-muted p-1"
+            >
+              {INCOME_EXPENSE_TYPES.map((value) => (
+                <ToggleGroupItem
+                  key={value}
+                  value={value}
+                  className="h-10 rounded-[10px]! text-sm font-bold text-muted-foreground transition-[background-color,color,box-shadow] duration-(--dur-base) hover:bg-transparent hover:text-foreground data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-card data-[state=on]:disabled:opacity-100 dark:data-[state=on]:bg-input"
+                >
+                  {TRANSACTION_TYPE_LABELS[value]}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+            {edit ? (
+              <p
+                id="transaction-type-hint"
+                className="px-1 text-[13px]/[18px] font-medium text-muted-foreground"
               >
-                {TRANSACTION_TYPE_LABELS[value]}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
+                Тип не змінюється — видаліть операцію й створіть нову
+              </p>
+            ) : null}
+          </div>
         )}
       />
 
@@ -245,17 +313,37 @@ export function TransactionForm({
         <legend className="mb-2 text-[13px]/[18px] font-bold text-muted-foreground">
           Категорія
         </legend>
+        {archivedCategory ? (
+          <Controller
+            control={control}
+            name="categoryId"
+            render={({ field }) => (
+              <ArchivedChip
+                label={
+                  archivedCategory.parentName
+                    ? `${archivedCategory.parentName} › ${archivedCategory.name}`
+                    : archivedCategory.name
+                }
+                selected={field.value === archivedCategory.id}
+                onSelect={() => field.onChange(archivedCategory.id)}
+              />
+            )}
+          />
+        ) : null}
         {groups.length === 0 ? (
-          <p className="rounded-xl bg-muted px-3 py-3 text-[13px]/[18px] font-medium text-muted-foreground">
-            Немає категорій {type === "income" ? "доходів" : "витрат"}.{" "}
-            <Link
-              href={type === "income" ? "/finance/categories?kind=income" : "/finance/categories"}
-              onClick={onNavigate}
-              className="font-bold text-primary underline-offset-2 hover:underline"
-            >
-              Додати категорію
-            </Link>
-          </p>
+          // У редагуванні з поточною архівною категорією чип уже є — підказку не показуємо.
+          archivedCategory ? null : (
+            <p className="rounded-xl bg-muted px-3 py-3 text-[13px]/[18px] font-medium text-muted-foreground">
+              Немає категорій {type === "income" ? "доходів" : "витрат"}.{" "}
+              <Link
+                href={type === "income" ? "/finance/categories?kind=income" : "/finance/categories"}
+                onClick={onNavigate}
+                className="font-bold text-primary underline-offset-2 hover:underline"
+              >
+                Додати категорію
+              </Link>
+            </p>
+          )
         ) : (
           <Controller
             control={control}
@@ -336,6 +424,13 @@ export function TransactionForm({
           name="accountId"
           render={({ field }) => (
             <div className="flex flex-wrap gap-2" role="group" aria-label="Рахунки">
+              {archivedAccount ? (
+                <ArchivedChip
+                  label={archivedAccount.name}
+                  selected={field.value === archivedAccount.id}
+                  onSelect={() => field.onChange(archivedAccount.id)}
+                />
+              ) : null}
               {options.accounts.map((account) => {
                 const selected = field.value === account.id;
                 return (
@@ -411,7 +506,7 @@ export function TransactionForm({
         disabled={isSubmitting || saved}
         className="h-[52px] w-full pressable rounded-[14px] text-base font-extrabold"
       >
-        {isSubmitting || saved ? "Зберігаємо…" : SAVE_LABELS[type]}
+        {isSubmitting || saved ? "Зберігаємо…" : edit ? "Зберегти зміни" : SAVE_LABELS[type]}
       </Button>
     </form>
   );
@@ -428,5 +523,36 @@ function FieldError({ name, message }: { name: FieldName; message?: string }) {
     >
       {message}
     </p>
+  );
+}
+
+/**
+ * Поточний архівний рахунок чи категорія операції (PRODUCT Q17): чип-«таблетка» з пунктирною
+ * рамкою й позначкою «в архіві» (не лише колір). Вибраний, поки його не замінили іншим.
+ */
+function ArchivedChip({
+  label,
+  selected,
+  onSelect,
+}: {
+  label: string;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={onSelect}
+      className={cn(
+        "flex h-11 max-w-full pressable items-center gap-1.5 self-start rounded-full border border-dashed px-3.5 text-[13px] font-bold transition-[background-color,border-color,color] duration-(--dur-base) focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none",
+        selected
+          ? "border-foreground bg-foreground text-background"
+          : "bg-card text-muted-foreground hover:bg-accent",
+      )}
+    >
+      <span className="truncate">{label}</span>
+      <span className="shrink-0 font-semibold opacity-80">· в архіві</span>
+    </button>
   );
 }

@@ -2,7 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import { fieldErrorsFromZod } from "@/shared/result";
 
-import { TRANSACTION_MESSAGES, transactionCreateSchema } from "./transaction";
+import {
+  TRANSACTION_MESSAGES,
+  transactionCreateSchema,
+  transactionIdSchema,
+  transactionUpdateSchema,
+} from "./transaction";
 
 const ACCOUNT = "0192f5b4-7a3c-7cc1-8f00-000000000001";
 const CATEGORY = "0192f5b4-7a3c-7cc1-8f00-000000000002";
@@ -104,5 +109,54 @@ describe("transactionCreateSchema", () => {
     expect(errorsOf({ ...VALID, clientRequestId: undefined }).clientRequestId).toEqual([
       TRANSACTION_MESSAGES.invalidRequest,
     ]);
+  });
+});
+
+describe("transactionUpdateSchema (день 17)", () => {
+  it("розбирає поля, а тип і ключ ідемпотентності відкидає (тип не змінюється)", () => {
+    expect(transactionUpdateSchema.parse({ ...VALID, type: "income" })).toEqual({
+      amount: 123_456,
+      date: "2026-12-07",
+      accountId: ACCOUNT,
+      categoryId: CATEGORY,
+      description: "Сільпо",
+    });
+  });
+
+  it("не вимагає типу й ключа", () => {
+    const fields = { ...VALID, type: undefined, clientRequestId: undefined };
+    expect(transactionUpdateSchema.safeParse(fields).success).toBe(true);
+  });
+
+  it("порожній опис — null", () => {
+    expect(transactionUpdateSchema.parse({ ...VALID, description: "   " }).description).toBeNull();
+  });
+
+  it.each([["0"], ["-1"], [""], ["1,234"]])("сума %j — помилка поля", (amount) => {
+    const parsed = transactionUpdateSchema.safeParse({ ...VALID, amount });
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) expect(fieldErrorsFromZod(parsed.error).amount).toBeDefined();
+  });
+
+  it("без рахунку й категорії — помилки полів", () => {
+    const parsed = transactionUpdateSchema.safeParse({ ...VALID, accountId: "", categoryId: "" });
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) {
+      expect(fieldErrorsFromZod(parsed.error)).toMatchObject({
+        accountId: [TRANSACTION_MESSAGES.accountRequired],
+        categoryId: [TRANSACTION_MESSAGES.categoryRequired],
+      });
+    }
+  });
+});
+
+describe("transactionIdSchema", () => {
+  it("приймає uuid і відхиляє решту з повідомленням «не знайдено»", () => {
+    expect(transactionIdSchema.safeParse(ACCOUNT).success).toBe(true);
+    const parsed = transactionIdSchema.safeParse("abc");
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) {
+      expect(parsed.error.issues[0]?.message).toBe(TRANSACTION_MESSAGES.notFound);
+    }
   });
 });

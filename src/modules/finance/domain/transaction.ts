@@ -109,3 +109,39 @@ export function pickDefaultAccountId(
   }
   return accounts[0]?.id ?? null;
 }
+
+/** Операція доходу чи витрати в тому вигляді, в якому її редагує форма (тип не змінюється). */
+export interface EditableTransaction {
+  id: string;
+  type: IncomeExpenseType;
+  amount: Kopecks;
+  date: IsoDate;
+  accountId: string;
+  categoryId: string;
+  description: string | null;
+}
+
+/**
+ * Дані форми редагування (roadmap день 17, PRODUCT Q17): операція, варіанти форми (лише активні,
+ * BR-15) і поточні рахунок чи категорія операції, якщо вони в архіві: їх можна лишити, але
+ * обрати інший архівний елемент не можна. `null` — поточний елемент активний (є серед варіантів).
+ */
+export interface TransactionEditData {
+  transaction: EditableTransaction;
+  options: TransactionFormOptions;
+  archivedAccount: TransactionAccountOption | null;
+  /** Архівна категорія або підкатегорія архівного батька — з назвою батька (PRODUCT Q16). */
+  archivedCategory: CategoryOption | null;
+}
+
+/**
+ * Чи можна зберегти операцію з цим рахунком чи категорією (BR-15, PRODUCT Q17): активний елемент —
+ * завжди; архівний — лише якщо це поточне значення операції, що редагується (у новій операції
+ * поточного значення немає — `null`).
+ */
+export function isReferenceAllowed(
+  reference: { id: string; archived: boolean },
+  currentId: string | null,
+): boolean {
+  return !reference.archived || reference.id === currentId;
+}

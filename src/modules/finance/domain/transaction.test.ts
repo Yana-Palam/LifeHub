@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { CategoryOption } from "./category";
 import {
   INCOME_EXPENSE_TYPES,
+  isReferenceAllowed,
   orderCategoryOptionsByRecentUse,
   pickDefaultAccountId,
   TRANSACTION_TYPE_LABELS,
@@ -91,5 +92,21 @@ describe("pickDefaultAccountId", () => {
 
   it("без рахунків — null", () => {
     expect(pickDefaultAccountId([], "a")).toBeNull();
+  });
+});
+
+describe("isReferenceAllowed (BR-15, PRODUCT Q17)", () => {
+  it("активний елемент — завжди", () => {
+    expect(isReferenceAllowed({ id: "a", archived: false }, null)).toBe(true);
+    expect(isReferenceAllowed({ id: "a", archived: false }, "b")).toBe(true);
+  });
+
+  it("архівний — лише поточне значення операції, що редагується", () => {
+    expect(isReferenceAllowed({ id: "a", archived: true }, "a")).toBe(true);
+    expect(isReferenceAllowed({ id: "a", archived: true }, "b")).toBe(false);
+  });
+
+  it("нова операція (поточного значення немає) — архівний не можна", () => {
+    expect(isReferenceAllowed({ id: "a", archived: true }, null)).toBe(false);
   });
 });

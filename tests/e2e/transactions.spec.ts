@@ -180,3 +180,94 @@ test("історія: збережені операції — у групі «С
   // Новіша операція — вище (у межах дня — за часом внесення).
   await expect(today.getByRole("listitem").first()).toContainText(`${bonus} · ${account}`);
 });
+
+test("редагування й видалення: створити → змінити → видалити, баланс після кожної дії", async ({
+  page,
+}, testInfo) => {
+  // Roadmap день 17, USER_FLOWS §4: тип не змінюється, видалення — з підтвердженням.
+  const project = testInfo.project.name;
+  const account = `Зміни ${project}`;
+  const lunch = `Обіди ${project}`;
+  const taxi = `Таксі ${project}`;
+  const balanceRow = () => page.getByRole("button", { name: new RegExp(`^${account},`) });
+
+  const accountDialog = await openDialog(
+    page,
+    page.getByRole("button", { name: "Додати рахунок" }).first(),
+    "Новий рахунок",
+  );
+  await accountDialog.getByLabel("Назва").fill(account);
+  await accountDialog.getByLabel("Початковий баланс").fill("1000");
+  await accountDialog.getByRole("button", { name: "Додати рахунок" }).click();
+  await expect(page.getByText(`Рахунок «${account}» створено`)).toBeVisible();
+  await createCategory(page, lunch, "Витрата");
+  await createCategory(page, taxi, "Витрата");
+
+  // Створити: витрата 300 ₴ → баланс 700 ₴.
+  const sheet = await openNewOperation(page);
+  await sheet.getByLabel("Сума").fill("300");
+  await sheet.getByRole("button", { name: lunch, exact: true }).click();
+  await sheet.getByRole("button", { name: account, exact: true }).click();
+  await sheet.getByLabel("Опис").fill(`Бізнес-ланч ${project}`);
+  await sheet.getByRole("button", { name: "Зберегти витрату" }).click();
+  await expect(page.getByText(amount("Витрату 300,00 ₴ збережено"))).toBeVisible();
+  await page.goto("/finance/accounts");
+  await expect(balanceRow()).toContainText(amount("700,00 ₴"));
+
+  // Змінити: суму, категорію й опис → баланс 550 ₴; тип змінити не можна.
+  await page.goto("/finance");
+  let edit = await openDialog(
+    page,
+    page.getByRole("button", { name: new RegExp(`^Витрата −300,00.₴, Бізнес-ланч ${project}`) }),
+    "Редагування операції",
+  );
+  await expect(edit.getByLabel("Сума")).toHaveValue(/^300/);
+  await expect(edit.getByRole("radio", { name: "Витрата" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await expect(edit.getByRole("radio", { name: "Дохід" })).toBeDisabled();
+  await expect(
+    edit.getByText("Тип не змінюється — видаліть операцію й створіть нову"),
+  ).toBeVisible();
+  await expect(edit.getByRole("button", { name: lunch, exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await edit.getByLabel("Сума").fill("450");
+  await edit.getByRole("button", { name: taxi, exact: true }).click();
+  await edit.getByLabel("Опис").fill(`Поїздка ${project}`);
+  await edit.getByRole("button", { name: "Зберегти зміни" }).click();
+  await expect(page.getByText("Зміни збережено")).toBeVisible();
+  await expect(edit).toBeHidden();
+  const row = page.getByRole("listitem").filter({ hasText: `Поїздка ${project}` });
+  await expect(row).toContainText(`${taxi} · ${account}`);
+  await expect(row).toContainText(amount("−450,00 ₴"));
+  await page.goto("/finance/accounts");
+  await expect(balanceRow()).toContainText(amount("550,00 ₴"));
+
+  // Видалити з підтвердженням: «Скасувати» нічого не змінює; «Видалити» → баланс 1 000 ₴.
+  await page.goto("/finance");
+  const openEdit = () =>
+    openDialog(
+      page,
+      page.getByRole("button", { name: new RegExp(`^Витрата −450,00.₴, Поїздка ${project}`) }),
+      "Редагування операції",
+    );
+  edit = await openEdit();
+  await edit.getByRole("button", { name: "Видалити", exact: true }).click();
+  let confirm = page.getByRole("alertdialog", { name: amount("Видалити витрату 450,00 ₴[?]") });
+  await expect(confirm).toContainText(`Баланс рахунку «${account}» зміниться`);
+  await expect(confirm).toContainText("Відновити операцію не можна");
+  await confirm.getByRole("button", { name: "Скасувати" }).click();
+  await expect(confirm).toBeHidden();
+  await expect(edit.getByRole("button", { name: "Зберегти зміни" })).toBeVisible();
+  await edit.getByRole("button", { name: "Видалити", exact: true }).click();
+  confirm = page.getByRole("alertdialog", { name: amount("Видалити витрату 450,00 ₴[?]") });
+  await confirm.getByRole("button", { name: "Видалити", exact: true }).click();
+  await expect(page.getByText(amount("Витрату 450,00 ₴ видалено"))).toBeVisible();
+  await expect(edit).toBeHidden();
+  await expect(page.getByRole("listitem").filter({ hasText: `Поїздка ${project}` })).toHaveCount(0);
+  await page.goto("/finance/accounts");
+  await expect(balanceRow()).toContainText(amount("1 000,00 ₴"));
+});

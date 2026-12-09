@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { parseIsoDate, type IsoDate } from "@/shared/dates";
 import { parseUah, type Kopecks } from "@/shared/money";
+import { NotFoundError } from "@/shared/result";
 
 import { INCOME_EXPENSE_TYPES, TRANSACTION_DESCRIPTION_MAX_LENGTH } from "../domain/transaction";
 
@@ -15,6 +16,7 @@ export const TRANSACTION_MESSAGES = {
   categoryRequired: "Оберіть категорію",
   descriptionTooLong: `Не більше ${TRANSACTION_DESCRIPTION_MAX_LENGTH} символів`,
   invalidRequest: "Форма застаріла — закрийте її й спробуйте ще раз",
+  notFound: "Операцію не знайдено — можливо, її вже видалено",
 } as const;
 
 /**
@@ -83,3 +85,31 @@ export const transactionCreateSchema = z.object({
 export type TransactionCreateFormValues = z.input<typeof transactionCreateSchema>;
 /** Розібраний ввід, який приймає сервіс. */
 export type TransactionCreateInput = z.output<typeof transactionCreateSchema>;
+
+/**
+ * Зміна доходу чи витрати (roadmap день 17, USER_FLOWS §4): ті самі поля, що й у новій операції,
+ * але без типу (тип не змінюється — лише видалити й створити нову) і без ключа ідемпотентності
+ * (повторне збереження тих самих значень нічого не дублює). Зайві поля (`type`) відкидаються.
+ */
+export const transactionUpdateSchema = transactionCreateSchema.omit({
+  type: true,
+  clientRequestId: true,
+});
+
+/** Значення полів форми редагування (рядки). */
+export type TransactionUpdateFormValues = z.input<typeof transactionUpdateSchema>;
+/** Розібраний ввід, який приймає `updateTransaction`. */
+export type TransactionUpdateInput = z.output<typeof transactionUpdateSchema>;
+
+/** Id операції з клієнта (редагування, видалення). */
+export const transactionIdSchema = z.uuid({ error: TRANSACTION_MESSAGES.notFound });
+
+/**
+ * Id операції з клієнта чи викликача: некоректний — `NotFoundError` «Операцію не знайдено», як і
+ * відсутній запис (а не помилка валідації, яку панель пропонувала б повторити).
+ */
+export function parseTransactionId(value: unknown): string {
+  const parsed = transactionIdSchema.safeParse(value);
+  if (!parsed.success) throw new NotFoundError(TRANSACTION_MESSAGES.notFound);
+  return parsed.data;
+}

@@ -2,12 +2,15 @@
 // revalidatePath — лише після успіху; баланс — лише після витрати. Сервіси замінено моками.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ValidationError } from "@/shared/result";
+import { ConflictError, NotFoundError, ValidationError } from "@/shared/result";
 
 const mocks = vi.hoisted(() => ({
   requireUser: vi.fn(),
   revalidatePath: vi.fn(),
   createTransaction: vi.fn(),
+  updateTransaction: vi.fn(),
+  deleteTransaction: vi.fn(),
+  getTransactionEditData: vi.fn(),
   getTransactionFormOptions: vi.fn(),
   getAccountBalances: vi.fn(),
   listTransactionHistory: vi.fn(),
@@ -22,6 +25,9 @@ vi.mock("@/shared/dates", async (importOriginal) => ({
 }));
 vi.mock("../services/transactions", () => ({
   createTransaction: mocks.createTransaction,
+  updateTransaction: mocks.updateTransaction,
+  deleteTransaction: mocks.deleteTransaction,
+  getTransactionEditData: mocks.getTransactionEditData,
   getTransactionFormOptions: mocks.getTransactionFormOptions,
 }));
 vi.mock("../services/balances", () => ({ getAccountBalances: mocks.getAccountBalances }));
@@ -31,8 +37,11 @@ vi.mock("../services/transaction-history", () => ({
 
 import {
   createTransactionAction,
+  deleteTransactionAction,
+  loadTransactionEditAction,
   loadTransactionFormAction,
   loadTransactionHistoryAction,
+  updateTransactionAction,
 } from "./transactions";
 
 const ACCOUNT = "0192f5b4-7a3c-7cc1-8f00-000000000001";
@@ -76,12 +85,18 @@ describe("сесія", () => {
     ["createTransactionAction", () => createTransactionAction(VALUES)],
     ["loadTransactionFormAction", () => loadTransactionFormAction()],
     ["loadTransactionHistoryAction", () => loadTransactionHistoryAction(`2026-12-07_${ID}`)],
+    ["updateTransactionAction", () => updateTransactionAction(ID, VALUES)],
+    ["deleteTransactionAction", () => deleteTransactionAction(ID)],
+    ["loadTransactionEditAction", () => loadTransactionEditAction(ID)],
   ])("%s без сесії — редірект guard'а, сервіси не викликаються", async (_name, call) => {
     mocks.requireUser.mockRejectedValue(new RedirectSignal("NEXT_REDIRECT"));
     await expect(call()).rejects.toBeInstanceOf(RedirectSignal);
     expect(mocks.createTransaction).not.toHaveBeenCalled();
     expect(mocks.getTransactionFormOptions).not.toHaveBeenCalled();
     expect(mocks.listTransactionHistory).not.toHaveBeenCalled();
+    expect(mocks.updateTransaction).not.toHaveBeenCalled();
+    expect(mocks.deleteTransaction).not.toHaveBeenCalled();
+    expect(mocks.getTransactionEditData).not.toHaveBeenCalled();
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 });
@@ -200,4 +215,126 @@ describe("loadTransactionHistoryAction", () => {
       expect(mocks.listTransactionHistory).not.toHaveBeenCalled();
     },
   );
+});
+
+const PATHS = ["/finance", "/finance/accounts", "/"];
+
+function revalidated() {
+  return mocks.revalidatePath.mock.calls.map(([path]) => path);
+}
+
+describe("updateTransactionAction (день 17)", () => {
+  it("тип і ключ із вводу не передаються сервісу; витрата — з балансом; оновлює сторінки", async () => {
+    mocks.updateTransaction.mockResolvedValue(STORED);
+    await expect(
+      updateTransactionAction(ID, { ...VALUES, type: "income", clientRequestId: "x" }),
+    ).resolves.toEqual({
+      ok: true,
+      data: { id: ID, type: "expense", amount: 35_000, accountId: ACCOUNT, accountBalance: -5_000 },
+    });
+    expect(mocks.updateTransaction).toHaveBeenCalledWith(ID, {
+      amount: 35_000,
+      date: "2026-12-07",
+      accountId: ACCOUNT,
+      categoryId: CATEGORY,
+      description: "Кава",
+    });
+    expect(revalidated()).toEqual(PATHS);
+  });
+
+  it("дохід — без запиту балансу", async () => {
+    mocks.updateTransaction.mockResolvedValue({ ...STORED, type: "income" });
+    await expect(updateTransactionAction(ID, VALUES)).resolves.toMatchObject({
+      ok: true,
+      data: { accountBalance: null },
+    });
+    expect(mocks.getAccountBalances).not.toHaveBeenCalled();
+  });
+
+  it.each([[undefined], [""], ["not-a-uuid"], [42]])(
+    "некоректний id %j — помилка, сервіс не викликається",
+    async (id) => {
+      await expect(updateTransactionAction(id, VALUES)).resolves.toMatchObject({
+        ok: false,
+        error: { code: "not_found" },
+      });
+      expect(mocks.updateTransaction).not.toHaveBeenCalled();
+      expect(mocks.revalidatePath).not.toHaveBeenCalled();
+    },
+  );
+
+  it("некоректні поля — помилки полів, сервіс не викликається", async () => {
+    const result = await updateTransactionAction(ID, { ...VALUES, amount: "-5" });
+    expect(result).toMatchObject({ ok: false, error: { code: "validation" } });
+    expect(mocks.updateTransaction).not.toHaveBeenCalled();
+  });
+
+  it("операції вже немає — not_found і оновлення сторінок (рядок зникне)", async () => {
+    mocks.updateTransaction.mockRejectedValue(new NotFoundError("Операцію не знайдено"));
+    await expect(updateTransactionAction(ID, VALUES)).resolves.toMatchObject({
+      ok: false,
+      error: { code: "not_found" },
+    });
+    expect(revalidated()).toEqual(PATHS);
+  });
+
+  it("помилка поля від сервісу — без оновлення сторінок", async () => {
+    mocks.updateTransaction.mockRejectedValue(
+      new ValidationError({ categoryId: ["Категорія в архіві — оберіть іншу"] }),
+    );
+    await expect(updateTransactionAction(ID, VALUES)).resolves.toMatchObject({
+      ok: false,
+      error: { fieldErrors: { categoryId: ["Категорія в архіві — оберіть іншу"] } },
+    });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+});
+
+describe("deleteTransactionAction (день 17)", () => {
+  it("видаляє й повертає тип і суму для повідомлення; оновлює сторінки", async () => {
+    mocks.deleteTransaction.mockResolvedValue(STORED);
+    await expect(deleteTransactionAction(ID)).resolves.toEqual({
+      ok: true,
+      data: { id: ID, type: "expense", amount: 35_000 },
+    });
+    expect(mocks.deleteTransaction).toHaveBeenCalledWith(ID);
+    expect(revalidated()).toEqual(PATHS);
+  });
+
+  it("некоректний id — помилка, сервіс не викликається", async () => {
+    await expect(deleteTransactionAction("1; DROP TABLE")).resolves.toMatchObject({
+      ok: false,
+      error: { code: "not_found" },
+    });
+    expect(mocks.deleteTransaction).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("повторне видалення — not_found, сторінки оновлюються", async () => {
+    mocks.deleteTransaction.mockRejectedValue(new NotFoundError("Операцію не знайдено"));
+    await expect(deleteTransactionAction(ID)).resolves.toMatchObject({
+      ok: false,
+      error: { code: "not_found" },
+    });
+    expect(revalidated()).toEqual(PATHS);
+  });
+});
+
+describe("loadTransactionEditAction (день 17)", () => {
+  it("повертає дані сервісу", async () => {
+    const data = { transaction: { id: ID }, options: {}, archivedAccount: null };
+    mocks.getTransactionEditData.mockResolvedValue(data);
+    await expect(loadTransactionEditAction(ID)).resolves.toEqual({ ok: true, data });
+    expect(mocks.getTransactionEditData).toHaveBeenCalledWith(ID);
+  });
+
+  it("переказ — конфлікт сервісу стає невдалим результатом", async () => {
+    mocks.getTransactionEditData.mockRejectedValue(
+      new ConflictError("Перекази поки не редагуються"),
+    );
+    await expect(loadTransactionEditAction(ID)).resolves.toMatchObject({
+      ok: false,
+      error: { code: "conflict" },
+    });
+  });
 });

@@ -2,6 +2,8 @@
 // дохід і витрата зберігаються й змінюють баланс; повторне надсилання з тим самим
 // `clientRequestId` (зокрема паралельне) не створює дубль; архівні рахунки й категорії та
 // категорії іншого типу відхиляються помилкою поля; варіанти форми — лише активні.
+// День 17: зміна (без зміни типу) і видалення перераховують баланс; поточні архівні рахунок і
+// категорію можна лишити, нові архівні — ні (PRODUCT Q17).
 import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,16 +12,20 @@ import {
   archiveAccount,
   archiveCategory,
   createTransaction,
+  deleteTransaction,
   getAccountBalances,
+  getTransactionEditData,
   getTransactionFormOptions,
   TRANSACTION_ERRORS,
+  updateTransaction,
   type TransactionCreateInput,
+  type TransactionUpdateInput,
 } from "@/modules/finance";
 import * as transactionRepository from "@/modules/finance/repository/transaction-repository";
 import { isoDateFromParts, toDbDate, type IsoDate } from "@/shared/dates";
 import { db } from "@/shared/db";
 import { toKopecks } from "@/shared/money";
-import { ValidationError } from "@/shared/result";
+import { ConflictError, NotFoundError, ValidationError } from "@/shared/result";
 
 import { resetDatabase } from "../reset-database";
 
@@ -318,5 +324,285 @@ describe("getTransactionFormOptions", () => {
     const options = await getTransactionFormOptions();
     expect(options.accounts).toEqual([]);
     expect(options.defaultAccountId).toBeNull();
+  });
+});
+
+describe("зміна операції (день 17, USER_FLOWS §4)", () => {
+  function changes(overrides: Partial<TransactionUpdateInput> = {}): TransactionUpdateInput {
+    return {
+      amount: toKopecks(35_000),
+      date: DATE,
+      accountId: card.id,
+      categoryId: food.id,
+      description: "Сільпо",
+      ...overrides,
+    };
+  }
+
+  it("сума, дата, категорія й опис змінюються; тип і ключ — ні; баланс перераховано", async () => {
+    const created = await createTransaction(input());
+    expect(await balanceOf(card.id)).toBe(65_000);
+
+    const updated = await updateTransaction(
+      created.id,
+      changes({
+        amount: toKopecks(10_050),
+        date: isoDateFromParts(2026, 12, 3),
+        categoryId: cafe.id,
+        description: "  Кава  ",
+      }),
+    );
+    expect(updated).toEqual({
+      ...created,
+      amount: 10_050,
+      date: isoDateFromParts(2026, 12, 3),
+      categoryId: cafe.id,
+      description: "Кава",
+    });
+    expect(await balanceOf(card.id)).toBe(100_000 - 10_050);
+    expect(await db.transaction.count()).toBe(1);
+  });
+
+  it("перенесення на інший рахунок змінює баланси обох (PRODUCT §10.2)", async () => {
+    const created = await createTransaction(input());
+    await updateTransaction(created.id, changes({ accountId: cash.id }));
+    expect(await balanceOf(card.id)).toBe(100_000);
+    expect(await balanceOf(cash.id)).toBe(-35_000);
+  });
+
+  it("порожній опис — null", async () => {
+    const created = await createTransaction(input());
+    const updated = await updateTransaction(created.id, changes({ description: "   " }));
+    expect(updated.description).toBeNull();
+  });
+
+  it("категорія іншого типу — помилка поля, дані не змінено (BR-13)", async () => {
+    const created = await createTransaction(input());
+    const errors = await fieldErrorsOf(
+      updateTransaction(created.id, changes({ categoryId: salary.id, amount: toKopecks(1) })),
+    );
+    expect(errors).toEqual({ categoryId: [TRANSACTION_ERRORS.categoryKindMismatch] });
+    expect(await db.transaction.findUniqueOrThrow({ where: { id: created.id } })).toMatchObject({
+      categoryId: food.id,
+      amount: 35_000,
+    });
+  });
+
+  it("новий архівний рахунок чи категорія — помилка поля (BR-15)", async () => {
+    const created = await createTransaction(input());
+    await archiveAccount(cash.id);
+    await archiveCategory(home.id);
+    expect(
+      await fieldErrorsOf(updateTransaction(created.id, changes({ accountId: cash.id }))),
+    ).toEqual({ accountId: [TRANSACTION_ERRORS.accountArchived] });
+    expect(
+      await fieldErrorsOf(updateTransaction(created.id, changes({ categoryId: home.id }))),
+    ).toEqual({ categoryId: [TRANSACTION_ERRORS.categoryArchived] });
+  });
+
+  it("поточні архівні рахунок і підкатегорію архівного батька можна лишити (PRODUCT Q17)", async () => {
+    const created = await createTransaction(input({ categoryId: cafe.id }));
+    await archiveAccount(card.id);
+    await archiveCategory(food.id);
+    const updated = await updateTransaction(
+      created.id,
+      changes({ categoryId: cafe.id, amount: toKopecks(20_000) }),
+    );
+    expect(updated).toMatchObject({ accountId: card.id, categoryId: cafe.id, amount: 20_000 });
+    expect(await balanceOf(card.id)).toBe(80_000);
+  });
+
+  it("змінений на активний — повернути інший архівний не можна, лише поточний", async () => {
+    const created = await createTransaction(input());
+    await archiveCategory(home.id);
+    await updateTransaction(created.id, changes({ categoryId: cafe.id }));
+    expect(
+      await fieldErrorsOf(updateTransaction(created.id, changes({ categoryId: home.id }))),
+    ).toEqual({ categoryId: [TRANSACTION_ERRORS.categoryArchived] });
+  });
+
+  it("некоректні сума, дата, рахунок від викликача без схеми — помилки полів", async () => {
+    const created = await createTransaction(input());
+    const errors = await fieldErrorsOf(
+      updateTransaction(created.id, {
+        ...changes(),
+        amount: 0 as never,
+        date: "2026-02-30" as never,
+        accountId: "x",
+      }),
+    );
+    expect(Object.keys(errors).sort()).toEqual(["accountId", "amount", "date"]);
+  });
+
+  it("неіснуюча чи некоректна операція — NotFoundError", async () => {
+    await expect(updateTransaction(randomUUID(), changes())).rejects.toBeInstanceOf(NotFoundError);
+    await expect(updateTransaction("abc", changes())).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("переказ не редагується цією дією — ConflictError, дані не змінено", async () => {
+    const transfer = await db.transaction.create({
+      data: {
+        type: "transfer",
+        amount: 5_000,
+        date: toDbDate(DATE),
+        accountId: card.id,
+        toAccountId: cash.id,
+        clientRequestId: randomUUID(),
+      },
+    });
+    await expect(updateTransaction(transfer.id, changes())).rejects.toBeInstanceOf(ConflictError);
+    await expect(getTransactionEditData(transfer.id)).rejects.toBeInstanceOf(ConflictError);
+    expect(await db.transaction.findUniqueOrThrow({ where: { id: transfer.id } })).toMatchObject({
+      type: "transfer",
+      categoryId: null,
+    });
+  });
+});
+
+describe("видалення операції (день 17, USER_FLOWS §4)", () => {
+  it("видаляє запис, повертає його, баланс повертається до початкового", async () => {
+    const expense = await createTransaction(input());
+    const income = await createTransaction(
+      input({ type: "income", categoryId: salary.id, amount: toKopecks(1_000) }),
+    );
+    expect(await balanceOf(card.id)).toBe(100_000 - 35_000 + 1_000);
+
+    expect(await deleteTransaction(expense.id)).toEqual(expense);
+    expect(await balanceOf(card.id)).toBe(100_000 + 1_000);
+    await deleteTransaction(income.id);
+    expect(await balanceOf(card.id)).toBe(100_000);
+    expect(await db.transaction.count()).toBe(0);
+  });
+
+  it("повторне видалення й неіснуюча операція — NotFoundError", async () => {
+    const created = await createTransaction(input());
+    await deleteTransaction(created.id);
+    await expect(deleteTransaction(created.id)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(deleteTransaction("abc")).rejects.toBeInstanceOf(NotFoundError);
+  });
+
+  it("операцію з архівними рахунком і категорією теж можна видалити (BR-15: історія — не обмеження)", async () => {
+    const created = await createTransaction(input());
+    await archiveAccount(card.id);
+    await archiveCategory(food.id);
+    await deleteTransaction(created.id);
+    expect(await db.transaction.count()).toBe(0);
+  });
+
+  it("після видалення рахунок без операцій можна видалити (FK RESTRICT більше не тримає)", async () => {
+    const created = await createTransaction(input({ accountId: cash.id }));
+    await deleteTransaction(created.id);
+    await db.account.delete({ where: { id: cash.id } });
+    expect(await db.account.count()).toBe(1);
+  });
+});
+
+describe("getTransactionEditData (день 17)", () => {
+  it("активні рахунок і категорія — без архівних позначок", async () => {
+    const created = await createTransaction(input({ categoryId: cafe.id }));
+    const data = await getTransactionEditData(created.id);
+    expect(data.transaction).toEqual({
+      id: created.id,
+      type: "expense",
+      amount: 35_000,
+      date: DATE,
+      accountId: card.id,
+      categoryId: cafe.id,
+      description: "Сільпо",
+    });
+    expect(data.archivedAccount).toBeNull();
+    expect(data.archivedCategory).toBeNull();
+    expect(data.options.accounts.map((account) => account.id)).toContain(card.id);
+  });
+
+  it("архівні рахунок і підкатегорія — окремо з назвою батька (PRODUCT Q16, Q17)", async () => {
+    const created = await createTransaction(input({ categoryId: cafe.id }));
+    await archiveAccount(card.id);
+    await archiveCategory(food.id);
+    const data = await getTransactionEditData(created.id);
+    expect(data.archivedAccount).toEqual({ id: card.id, name: "Картка", kind: "bank" });
+    expect(data.archivedCategory).toEqual({
+      id: cafe.id,
+      name: "Кафе",
+      kind: "expense",
+      parentId: food.id,
+      parentName: "Продукти",
+    });
+    expect(data.options.accounts.map((account) => account.id)).not.toContain(card.id);
+  });
+
+  it("неіснуюча операція — NotFoundError", async () => {
+    await expect(getTransactionEditData(randomUUID())).rejects.toBeInstanceOf(NotFoundError);
+  });
+});
+
+describe("зміна й видалення: межові випадки (день 17)", () => {
+  it("інша підкатегорія архівного батька — помилка поля (PRODUCT Q17)", async () => {
+    const created = await createTransaction(input({ categoryId: home.id }));
+    await archiveCategory(food.id);
+    const errors = await fieldErrorsOf(
+      updateTransaction(created.id, {
+        amount: toKopecks(35_000),
+        date: DATE,
+        accountId: card.id,
+        categoryId: cafe.id,
+        description: null,
+      }),
+    );
+    expect(errors).toEqual({ categoryId: [TRANSACTION_ERRORS.categoryArchived] });
+  });
+
+  it("два паралельні видалення: одне видаляє, друге — NotFoundError", async () => {
+    const created = await createTransaction(input());
+    const results = await Promise.allSettled([
+      deleteTransaction(created.id),
+      deleteTransaction(created.id),
+    ]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    const rejected = results.find((result) => result.status === "rejected");
+    expect(rejected?.status === "rejected" && rejected.reason).toBeInstanceOf(NotFoundError);
+    expect(await db.transaction.count()).toBe(0);
+  });
+
+  it("паралельні зміна й видалення: запис зникає, а зміна або встигає, або дає NotFoundError", async () => {
+    const created = await createTransaction(input());
+    const [updated, deleted] = await Promise.allSettled([
+      updateTransaction(created.id, {
+        amount: toKopecks(1_000),
+        date: DATE,
+        accountId: card.id,
+        categoryId: food.id,
+        description: null,
+      }),
+      deleteTransaction(created.id),
+    ]);
+    expect(deleted.status).toBe("fulfilled");
+    if (updated.status === "rejected") expect(updated.reason).toBeInstanceOf(NotFoundError);
+    expect(await db.transaction.count()).toBe(0);
+    expect(await balanceOf(card.id)).toBe(100_000);
+  });
+
+  it("у транзакції викликача: відкат скасовує і зміну, і видалення", async () => {
+    const created = await createTransaction(input());
+    await expect(
+      db.$transaction(async (tx) => {
+        await updateTransaction(
+          created.id,
+          {
+            amount: toKopecks(1),
+            date: DATE,
+            accountId: card.id,
+            categoryId: food.id,
+            description: null,
+          },
+          tx,
+        );
+        await deleteTransaction(created.id, tx);
+        throw new Error("rollback");
+      }),
+    ).rejects.toThrow("rollback");
+    expect(await db.transaction.findUniqueOrThrow({ where: { id: created.id } })).toMatchObject({
+      amount: 35_000,
+    });
   });
 });

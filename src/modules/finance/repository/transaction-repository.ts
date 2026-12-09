@@ -150,3 +150,62 @@ export async function findLastUsedAccountId(client: DbClient = db): Promise<stri
   });
   return row?.accountId ?? null;
 }
+
+export async function findTransactionById(
+  id: string,
+  client: DbClient = db,
+): Promise<Transaction | null> {
+  const row = await client.transaction.findUnique({ where: { id }, select: TRANSACTION_SELECT });
+  return row ? toTransaction(row) : null;
+}
+
+/**
+ * Блокує рядок операції до кінця транзакції (одночасні зміна й видалення виконуються по черзі) і
+ * повертає її або `null`. `"delete"` — `FOR UPDATE`; `"update"` — `FOR NO KEY UPDATE`: ключ
+ * не змінюється, тож вставки в таблиці з FK на операцію (з дня 53) не чекатимуть. Лише всередині
+ * `$transaction`.
+ */
+export async function lockTransactionForUpdate(
+  id: string,
+  client: DbClient,
+  purpose: "update" | "delete",
+): Promise<Transaction | null> {
+  const rows =
+    purpose === "delete"
+      ? await client.$queryRaw<{ id: string }[]>`
+          SELECT "id" FROM "Transaction" WHERE "id" = ${id}::uuid FOR UPDATE`
+      : await client.$queryRaw<{ id: string }[]>`
+          SELECT "id" FROM "Transaction" WHERE "id" = ${id}::uuid FOR NO KEY UPDATE`;
+  return rows[0] ? findTransactionById(id, client) : null;
+}
+
+/** Нові значення доходу чи витрати; тип і ключ ідемпотентності не змінюються (день 17). */
+export interface IncomeExpenseUpdateData {
+  amount: Kopecks;
+  date: IsoDate;
+  accountId: string;
+  categoryId: string;
+  description: string | null;
+}
+
+export async function updateTransactionRow(
+  id: string,
+  data: IncomeExpenseUpdateData,
+  client: DbClient = db,
+): Promise<Transaction> {
+  const row = await client.transaction.update({
+    where: { id },
+    data: { ...data, date: toDbDate(data.date) },
+    select: TRANSACTION_SELECT,
+  });
+  return toTransaction(row);
+}
+
+/** Фізичне видалення (USER_FLOWS §4); немає запису — P2025 (обробляє сервіс). */
+export async function deleteTransactionRow(
+  id: string,
+  client: DbClient = db,
+): Promise<Transaction> {
+  const row = await client.transaction.delete({ where: { id }, select: TRANSACTION_SELECT });
+  return toTransaction(row);
+}
