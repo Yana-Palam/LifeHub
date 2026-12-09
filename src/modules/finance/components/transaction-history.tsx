@@ -3,10 +3,11 @@
 import { ArrowLeftRight, LoaderCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { formatDayHeading, type IsoDate } from "@/shared/dates";
+import { formatDate, formatDayHeading, type IsoDate } from "@/shared/dates";
 import { cn } from "@/shared/lib/utils";
 import { formatUah, type Kopecks } from "@/shared/money";
 import { Button } from "@/shared/ui/button";
+import { ResponsiveSheet } from "@/shared/ui/responsive-sheet";
 
 import { loadTransactionHistoryAction } from "../actions/transactions";
 import {
@@ -17,6 +18,7 @@ import {
   type HistoryPage,
 } from "../domain/transaction-history";
 import { categoryAvatarClass } from "./category-color";
+import { EditTransactionPanel } from "./edit-transaction-panel";
 
 const LOAD_ERROR_MESSAGE = "Не вдалося завантажити операції.";
 
@@ -36,7 +38,13 @@ function categoryLabel(category: NonNullable<HistoryItem["category"]>): string {
   return category.parentName ? `${category.parentName} › ${category.name}` : category.name;
 }
 
-function HistoryRow({ item }: { item: HistoryItem }) {
+const TYPE_NAMES = { income: "Дохід", expense: "Витрата", transfer: "Переказ" } as const;
+
+/**
+ * Рядок історії. Дохід і витрата — кнопка, що відкриває редагування (день 17, USER_FLOWS §4);
+ * переказ поки не редагується (дні 18–19) — звичайний рядок.
+ */
+function HistoryRow({ item, onOpen }: { item: HistoryItem; onOpen: (id: string) => void }) {
   const isTransfer = item.type === "transfer";
   const title =
     item.description ?? (isTransfer ? "Переказ" : (item.category?.name ?? "Без категорії"));
@@ -45,8 +53,9 @@ function HistoryRow({ item }: { item: HistoryItem }) {
     : `${item.category ? categoryLabel(item.category) : "Без категорії"} · ${item.account.name}`;
   // Колір — за батьківською категорією, як крапка чипа у формі операції.
   const colorId = item.category?.parentId ?? item.category?.id ?? item.account.id;
-  return (
-    <div className="flex min-h-16 items-center gap-3 px-4 py-3">
+  const amountText = signed(signedHistoryAmount(item), item.type === "income");
+  const content = (
+    <>
       <span
         aria-hidden="true"
         className={cn(
@@ -60,21 +69,35 @@ function HistoryRow({ item }: { item: HistoryItem }) {
           (item.category?.name.charAt(0).toUpperCase() ?? "?")
         )}
       </span>
-      <div className="flex min-w-0 flex-1 flex-col">
+      <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-base/[22px] font-bold">{title}</span>
         <span className="truncate text-[13px]/[18px] font-medium text-muted-foreground">
           {meta}
         </span>
-      </div>
+      </span>
       <span
         className={cn(
           "shrink-0 text-base/[22px] font-extrabold whitespace-nowrap tabular-nums",
           AMOUNT_COLOR[item.type],
         )}
       >
-        {signed(signedHistoryAmount(item), item.type === "income")}
+        {amountText}
       </span>
-    </div>
+    </>
+  );
+  if (isTransfer) {
+    return <div className="flex min-h-16 items-center gap-3 px-4 py-3">{content}</div>;
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(item.id)}
+      // Повна мітка для скрінрідера: тип, сума, назва, підпис і дата — як видно в рядку.
+      aria-label={`${TYPE_NAMES[item.type]} ${amountText}, ${title}, ${meta}, ${formatDate(item.date)}`}
+      className="flex min-h-16 w-full items-center gap-3 px-4 py-3 text-left transition-colors duration-(--dur-fast) hover:bg-accent focus-visible:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset"
+    >
+      {content}
+    </button>
   );
 }
 
@@ -101,6 +124,9 @@ export function TransactionHistory({
   const sentinelRef = useRef<HTMLDivElement>(null);
   /** Поточна перша сторінка — щоб відкинути відповідь, що прийшла вже після скидання списку. */
   const baseRef = useRef(initialPage);
+  /** Операція в панелі редагування; окремий прапорець — щоб вміст жив під час анімації закриття. */
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
 
   // Нова перша сторінка з сервера (після збереження операції) — починаємо список спочатку.
   if (base !== initialPage) {
@@ -185,7 +211,13 @@ export function TransactionHistory({
             <ul className="overflow-hidden rounded-card bg-card text-card-foreground shadow-card dark:border">
               {group.items.map((item) => (
                 <li key={item.id} className="border-b last:border-b-0">
-                  <HistoryRow item={item} />
+                  <HistoryRow
+                    item={item}
+                    onOpen={(id) => {
+                      setEditingId(id);
+                      setEditOpen(true);
+                    }}
+                  />
                 </li>
               ))}
             </ul>
@@ -226,6 +258,22 @@ export function TransactionHistory({
           Це всі операції
         </p>
       )}
+
+      <ResponsiveSheet
+        open={editOpen}
+        onOpenChange={setEditOpen}
+        title="Редагування операції"
+        description="Сума, категорія, рахунок, дата й опис"
+      >
+        {editingId ? (
+          <EditTransactionPanel
+            // Нове відкриття — свіжі дані й нова форма.
+            key={editingId}
+            transactionId={editingId}
+            onDone={() => setEditOpen(false)}
+          />
+        ) : null}
+      </ResponsiveSheet>
     </div>
   );
 }

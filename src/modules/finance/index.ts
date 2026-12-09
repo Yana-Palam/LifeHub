@@ -4,6 +4,7 @@
 // День 13: баланс рахунку — формула (domain) і SQL-агрегація (сервіс балансів).
 // День 15: дохід і витрата — типи, схема, ідемпотентне створення, варіанти форми.
 // День 16: історія операцій — курсорна пагінація, групування за датою, підсумки днів.
+// День 17: редагування (без зміни типу) і видалення операцій.
 // Клієнтські компоненти імпортують схеми з "./schemas/account" напряму (без сервісів і Prisma).
 // UI модуля (components/, день 10) сторінки в src/app імпортують напряму з файлів компонентів:
 // index.ts лишається без React і Server Actions, бо його імпортують сид і integration-тести.
@@ -24,14 +25,17 @@ export {
 } from "./domain/balance";
 export {
   INCOME_EXPENSE_TYPES,
+  isReferenceAllowed,
   orderCategoryOptionsByRecentUse,
   pickDefaultAccountId,
   TRANSACTION_DESCRIPTION_MAX_LENGTH,
   TRANSACTION_TYPE_LABELS,
   TRANSACTION_TYPES,
+  type EditableTransaction,
   type IncomeExpenseType,
   type Transaction,
   type TransactionAccountOption,
+  type TransactionEditData,
   type TransactionFormOptions,
   type TransactionType,
 } from "./domain/transaction";
@@ -119,13 +123,21 @@ export {
 export {
   TRANSACTION_MESSAGES,
   transactionCreateSchema,
+  parseTransactionId,
+  transactionIdSchema,
+  transactionUpdateSchema,
   type TransactionCreateFormValues,
   type TransactionCreateInput,
+  type TransactionUpdateFormValues,
+  type TransactionUpdateInput,
 } from "./schemas/transaction";
 export {
   createTransaction,
+  deleteTransaction,
+  getTransactionEditData,
   getTransactionFormOptions,
   TRANSACTION_ERRORS,
+  updateTransaction,
 } from "./services/transactions";
 export { HISTORY_MESSAGES, historyCursorSchema } from "./schemas/transaction-history";
 export { listTransactionHistory, type HistoryOptions } from "./services/transaction-history";

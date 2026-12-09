@@ -1,0 +1,250 @@
+"use client";
+
+import { Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, useTransition } from "react";
+import { toast } from "sonner";
+
+import { formatDate } from "@/shared/dates";
+import { formatUah } from "@/shared/money";
+import type { ActionResult } from "@/shared/result";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/shared/ui/alert-dialog";
+import { Button } from "@/shared/ui/button";
+
+import {
+  deleteTransactionAction,
+  loadTransactionEditAction,
+  type TransactionDeleteData,
+} from "../actions/transactions";
+import type { IncomeExpenseType, TransactionEditData } from "../domain/transaction";
+import { TransactionForm } from "./transaction-form";
+
+type LoadState =
+  | { status: "loading" }
+  /** Збій мережі чи сервера — можна спробувати ще раз. */
+  | { status: "error" }
+  /** Операції немає або її не можна редагувати — повідомлення сервера, без повтору. */
+  | { status: "unavailable"; message: string }
+  | { status: "ready"; data: TransactionEditData };
+
+const LOAD_ERROR_MESSAGE = "Не вдалося завантажити операцію.";
+const DELETE_ERROR_MESSAGE = "Не вдалося видалити операцію, дані не змінено. Спробуйте ще раз.";
+
+/** Знахідний відмінок для повідомлень і діалогу: «Видалити витрату …?», «Дохід … видалено». */
+const ACCUSATIVE: Readonly<Record<IncomeExpenseType, { lower: string; upper: string }>> = {
+  expense: { lower: "витрату", upper: "Витрату" },
+  income: { lower: "дохід", upper: "Дохід" },
+};
+
+/** Назви рахунку й категорії операції — серед активних варіантів або поточних архівних. */
+function describeTransaction(data: TransactionEditData) {
+  const { transaction, options, archivedAccount, archivedCategory } = data;
+  const account =
+    options.accounts.find((item) => item.id === transaction.accountId) ?? archivedAccount;
+  const category =
+    options.categories[transaction.type].find((item) => item.id === transaction.categoryId) ??
+    archivedCategory;
+  return {
+    accountName: account?.name ?? "рахунок",
+    title: transaction.description ?? category?.name ?? "Без категорії",
+  };
+}
+
+/**
+ * Вміст панелі «Редагування операції» (roadmap день 17, USER_FLOWS §4): при кожному відкритті
+ * завантажує операцію й свіжі варіанти, показує форму в режимі редагування і кнопку «Видалити» з
+ * діалогом підтвердження (DESIGN.md §6: що видаляється й наслідки). Після збереження чи
+ * видалення — toast і `onDone` (закрити панель); список і баланси оновлює `revalidatePath`.
+ */
+export function EditTransactionPanel({
+  transactionId,
+  onDone,
+}: {
+  transactionId: string;
+  onDone: () => void;
+}) {
+  const [state, setState] = useState<LoadState>({ status: "loading" });
+  const [attempt, setAttempt] = useState(0);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [deleting, startDelete] = useTransition();
+  /** Форма зберігає зміни — «Видалити» вимкнено, щоб збереження й видалення не перетнулись. */
+  const [saving, setSaving] = useState(false);
+  const router = useRouter();
+
+  useEffect(() => {
+    let cancelled = false;
+    loadTransactionEditAction(transactionId).then(
+      (result) => {
+        if (cancelled) return;
+        if (result.ok) setState({ status: "ready", data: result.data });
+        else if (result.error.code === "not_found" || result.error.code === "conflict") {
+          setState({ status: "unavailable", message: result.error.message });
+          // Операцію видалено деінде: оновлюємо історію, щоб зниклий рядок не лишався в списку.
+          if (result.error.code === "not_found") router.refresh();
+        } else setState({ status: "error" });
+      },
+      () => {
+        if (!cancelled) setState({ status: "error" });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [transactionId, attempt, router]);
+
+  if (state.status === "loading") {
+    return (
+      <div role="status" aria-busy="true" className="flex flex-col gap-4">
+        <span className="sr-only">Завантаження операції…</span>
+        <div className="h-12 animate-pulse rounded-[14px] bg-muted" />
+        <div className="h-16 animate-pulse rounded-lg bg-muted" />
+        <div className="grid grid-cols-4 gap-2">
+          {Array.from({ length: 8 }, (_, index) => (
+            <div key={index} className="h-16 animate-pulse rounded-[14px] bg-muted" />
+          ))}
+        </div>
+        <div className="h-11 animate-pulse rounded-full bg-muted" />
+        <div className="h-[52px] animate-pulse rounded-[14px] bg-muted" />
+      </div>
+    );
+  }
+
+  if (state.status === "error" || state.status === "unavailable") {
+    return (
+      <div className="flex flex-col items-center gap-3 py-6 text-center">
+        <p role="alert" className="font-semibold text-destructive">
+          {state.status === "error" ? LOAD_ERROR_MESSAGE : state.message}
+        </p>
+        {state.status === "error" ? (
+          <Button
+            type="button"
+            variant="secondary"
+            className="pressable font-bold"
+            onClick={() => {
+              setState({ status: "loading" });
+              setAttempt((value) => value + 1);
+            }}
+          >
+            Спробувати ще раз
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            variant="secondary"
+            className="pressable font-bold"
+            onClick={onDone}
+          >
+            Закрити
+          </Button>
+        )}
+      </div>
+    );
+  }
+
+  const { data } = state;
+  const { transaction } = data;
+  const { accountName, title } = describeTransaction(data);
+  const typeLabel = ACCUSATIVE[transaction.type];
+
+  const confirmDelete = () => {
+    startDelete(async () => {
+      let result: ActionResult<TransactionDeleteData>;
+      try {
+        result = await deleteTransactionAction(transaction.id);
+      } catch {
+        toast.error(DELETE_ERROR_MESSAGE);
+        return;
+      }
+      setConfirmOpen(false);
+      if (result.ok) {
+        toast.success(`${typeLabel.upper} ${formatUah(result.data.amount)} видалено`);
+      } else if (result.error.code === "not_found") {
+        toast.info("Операцію вже видалено");
+      } else {
+        toast.error(result.error.message);
+        return;
+      }
+      onDone();
+    });
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      <TransactionForm
+        options={data.options}
+        edit={data}
+        onNavigate={onDone}
+        onSubmittingChange={setSaving}
+        onNotFound={() => {
+          // Операцію видалено в іншій вкладці (USER_FLOWS §4); дія вже оновила сторінки.
+          toast.info("Операцію вже видалено");
+          onDone();
+        }}
+        onSaved={(saved) => {
+          toast.success("Зміни збережено");
+          if (saved.accountBalance !== null && saved.accountBalance < 0) {
+            const account =
+              data.options.accounts.find((item) => item.id === saved.accountId) ??
+              (data.archivedAccount?.id === saved.accountId ? data.archivedAccount : undefined);
+            toast.warning(
+              `Баланс рахунку${account ? ` «${account.name}»` : ""} від'ємний: ${formatUah(saved.accountBalance)}`,
+            );
+          }
+          onDone();
+        }}
+      />
+      <Button
+        type="button"
+        variant="ghost"
+        disabled={deleting || saving}
+        onClick={() => setConfirmOpen(true)}
+        className="pressable font-bold text-destructive hover:bg-expense-soft hover:text-destructive"
+      >
+        <Trash2 className="size-4" aria-hidden="true" />
+        Видалити
+      </Button>
+
+      <AlertDialog
+        open={confirmOpen}
+        onOpenChange={(open) => {
+          if (!deleting) setConfirmOpen(open);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Видалити {typeLabel.lower} {formatUah(transaction.amount)}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {title} · {accountName} · {formatDate(transaction.date)}. Баланс рахунку «
+              {accountName}» зміниться. Відновити операцію не можна.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>Скасувати</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={deleting}
+              onClick={(event) => {
+                // Закриваємо діалог лише після відповіді сервера.
+                event.preventDefault();
+                confirmDelete();
+              }}
+            >
+              {deleting ? "Видаляємо…" : "Видалити"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
