@@ -4,6 +4,8 @@ import { fieldErrorsFromZod } from "@/shared/result";
 
 import {
   TRANSACTION_MESSAGES,
+  TRANSFER_MESSAGES,
+  transferCreateSchema,
   transactionCreateSchema,
   transactionIdSchema,
   transactionUpdateSchema,
@@ -158,5 +160,73 @@ describe("transactionIdSchema", () => {
     if (!parsed.success) {
       expect(parsed.error.issues[0]?.message).toBe(TRANSACTION_MESSAGES.notFound);
     }
+  });
+});
+
+describe("transferCreateSchema (день 18, BR-14)", () => {
+  const TO_ACCOUNT = "0192f5b4-7a3c-7cc1-8f00-000000000003";
+  const TRANSFER = {
+    amount: "500",
+    date: "2026-12-07",
+    accountId: ACCOUNT,
+    toAccountId: TO_ACCOUNT,
+    description: "  Зняття готівки ",
+    clientRequestId: REQUEST,
+  };
+
+  function transferErrorsOf(values: unknown) {
+    const parsed = transferCreateSchema.safeParse(values);
+    expect(parsed.success).toBe(false);
+    return parsed.success ? {} : fieldErrorsFromZod(parsed.error);
+  }
+
+  it("розбирає форму: копійки, IsoDate, обрізаний опис, без категорії", () => {
+    expect(transferCreateSchema.parse(TRANSFER)).toEqual({
+      amount: 50000,
+      date: "2026-12-07",
+      accountId: ACCOUNT,
+      toAccountId: TO_ACCOUNT,
+      description: "Зняття готівки",
+      clientRequestId: REQUEST,
+    });
+  });
+
+  it("зайві поля (тип, категорія) відкидаються", () => {
+    const parsed = transferCreateSchema.parse({
+      ...TRANSFER,
+      type: "expense",
+      categoryId: CATEGORY,
+    });
+    expect(parsed).not.toHaveProperty("type");
+    expect(parsed).not.toHaveProperty("categoryId");
+  });
+
+  it("той самий рахунок — помилка поля «куди» (BR-14), зокрема в іншому регістрі", () => {
+    expect(transferErrorsOf({ ...TRANSFER, toAccountId: ACCOUNT })).toEqual({
+      toAccountId: [TRANSFER_MESSAGES.sameAccount],
+    });
+    expect(transferErrorsOf({ ...TRANSFER, toAccountId: ACCOUNT.toUpperCase() })).toEqual({
+      toAccountId: [TRANSFER_MESSAGES.sameAccount],
+    });
+  });
+
+  it.each([["0"], ["-5"], [""], ["1,234"], ["10 000 000,01"]])(
+    "сума %j — помилка поля (BR-12)",
+    (amount) => {
+      expect(Object.keys(transferErrorsOf({ ...TRANSFER, amount }))).toEqual(["amount"]);
+    },
+  );
+
+  it("обидва рахунки обов'язкові — свої повідомлення", () => {
+    expect(transferErrorsOf({ ...TRANSFER, accountId: "", toAccountId: undefined })).toEqual({
+      accountId: [TRANSFER_MESSAGES.fromAccountRequired],
+      toAccountId: [TRANSFER_MESSAGES.toAccountRequired],
+    });
+  });
+
+  it("неіснуюча дата, порожній опис, некоректний ключ", () => {
+    const errors = transferErrorsOf({ ...TRANSFER, date: "2026-02-30", clientRequestId: "x" });
+    expect(Object.keys(errors).sort()).toEqual(["clientRequestId", "date"]);
+    expect(transferCreateSchema.parse({ ...TRANSFER, description: "   " }).description).toBeNull();
   });
 });

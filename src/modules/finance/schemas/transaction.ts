@@ -7,7 +7,11 @@ import { parseIsoDate, type IsoDate } from "@/shared/dates";
 import { parseUah, type Kopecks } from "@/shared/money";
 import { NotFoundError } from "@/shared/result";
 
-import { INCOME_EXPENSE_TYPES, TRANSACTION_DESCRIPTION_MAX_LENGTH } from "../domain/transaction";
+import {
+  INCOME_EXPENSE_TYPES,
+  isSameAccountTransfer,
+  TRANSACTION_DESCRIPTION_MAX_LENGTH,
+} from "../domain/transaction";
 
 export const TRANSACTION_MESSAGES = {
   typeRequired: "Оберіть тип операції",
@@ -69,7 +73,7 @@ export const transactionDescriptionSchema = z
 /**
  * Новий дохід або витрата (FIN-3, BR-12, BR-13). `clientRequestId` — UUID, який форма генерує
  * при відкритті й не змінює між повторами: повторне надсилання повертає вже створений запис.
- * Переказ (без категорії, два рахунки, BR-14) — окрема схема дня 18.
+ * Переказ (без категорії, два рахунки, BR-14) — окрема схема `transferCreateSchema` (день 18).
  */
 export const transactionCreateSchema = z.object({
   type: z.enum(INCOME_EXPENSE_TYPES, { error: TRANSACTION_MESSAGES.typeRequired }),
@@ -100,6 +104,45 @@ export const transactionUpdateSchema = transactionCreateSchema.omit({
 export type TransactionUpdateFormValues = z.input<typeof transactionUpdateSchema>;
 /** Розібраний ввід, який приймає `updateTransaction`. */
 export type TransactionUpdateInput = z.output<typeof transactionUpdateSchema>;
+
+export const TRANSFER_MESSAGES = {
+  fromAccountRequired: "Оберіть рахунок, з якого переказуєте",
+  toAccountRequired: "Оберіть рахунок, на який переказуєте",
+  sameAccount: "Оберіть інший рахунок — переказ на той самий рахунок неможливий",
+} as const;
+
+/**
+ * Поля нового переказу (FIN-4, BR-12) без перевірки BR-14 — для `pick` у сервісі (Zod не дає
+ * обирати поля схеми з уточненнями). Категорії немає (BR-13).
+ */
+export const transferFieldsSchema = z.object({
+  amount: transactionAmountSchema,
+  date: transactionDateSchema,
+  accountId: z.uuid({ error: TRANSFER_MESSAGES.fromAccountRequired }),
+  toAccountId: z.uuid({ error: TRANSFER_MESSAGES.toAccountRequired }),
+  description: transactionDescriptionSchema,
+  clientRequestId: z.uuid({ error: TRANSACTION_MESSAGES.invalidRequest }),
+});
+
+/**
+ * Новий переказ між власними рахунками (FIN-4, USER_FLOWS §3, roadmap день 18): рахунки
+ * «звідки» (`accountId`) і «куди» (`toAccountId`) різні (BR-14) — інакше помилка поля
+ * `toAccountId`. Перевіряється, коли решта полів коректна (уточнення Zod після розбору).
+ */
+export const transferCreateSchema = transferFieldsSchema.superRefine((value, context) => {
+  if (isSameAccountTransfer(value.accountId, value.toAccountId)) {
+    context.addIssue({
+      code: "custom",
+      path: ["toAccountId"],
+      message: TRANSFER_MESSAGES.sameAccount,
+    });
+  }
+});
+
+/** Значення полів форми переказу (рядки). */
+export type TransferCreateFormValues = z.input<typeof transferCreateSchema>;
+/** Розібраний ввід, який приймає `createTransfer`. */
+export type TransferCreateInput = z.output<typeof transferCreateSchema>;
 
 /** Id операції з клієнта (редагування, видалення). */
 export const transactionIdSchema = z.uuid({ error: TRANSACTION_MESSAGES.notFound });

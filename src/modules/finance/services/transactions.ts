@@ -1,17 +1,18 @@
-// Use cases транзакцій (FIN-3, BR-1, BR-12, BR-13, BR-15; roadmap день 15 — дохід і витрата,
-// день 17 — редагування й видалення). Приймають уже розібраний Zod-схемою ввід (Server Action:
-// сесія → Zod → сервіс), кидають доменні помилки з shared/result. Необов'язковий `tx` — для
-// багатокрокових операцій інших модулів (§3.3, наприклад оформлення покупки, день 53). Тип
-// категорії перевіряє сервіс — для зрозумілої помилки поля; тригер БД
+// Use cases транзакцій (FIN-3, FIN-4, BR-1, BR-2, BR-12…BR-15; roadmap день 15 — дохід і
+// витрата, день 17 — редагування й видалення, день 18 — переказ). Приймають уже розібраний
+// Zod-схемою ввід (Server Action: сесія → Zod → сервіс), кидають доменні помилки з shared/result.
+// Необов'язковий `tx` — для багатокрокових операцій інших модулів (§3.3, наприклад оформлення
+// покупки, день 53). Тип категорії перевіряє сервіс — для зрозумілої помилки поля; тригер БД
 // `Transaction_category_kind_check` — остання лінія захисту.
 import { DATE_MESSAGES, isIsoDate } from "@/shared/dates";
 import { db, isCheckViolation, isUniqueViolation, type Tx } from "@/shared/db";
 import { isKopecks, MAX_AMOUNT_KOPECKS, PARSE_UAH_MESSAGES } from "@/shared/money";
-import { ConflictError, NotFoundError, ValidationError } from "@/shared/result";
+import { BusinessRuleError, ConflictError, NotFoundError, ValidationError } from "@/shared/result";
 
 import {
   INCOME_EXPENSE_TYPES,
   isReferenceAllowed,
+  isSameAccountTransfer,
   orderCategoryOptionsByRecentUse,
   pickDefaultAccountId,
   TRANSACTION_DESCRIPTION_MAX_LENGTH,
@@ -41,8 +42,11 @@ import {
   transactionCreateSchema,
   parseTransactionId,
   transactionUpdateSchema,
+  TRANSFER_MESSAGES,
+  transferFieldsSchema,
   type TransactionCreateInput,
   type TransactionUpdateInput,
+  type TransferCreateInput,
 } from "../schemas/transaction";
 import { listCategoryOptions } from "./categories";
 
@@ -233,6 +237,108 @@ export async function createTransaction(
     if (isCheckViolation(error, CATEGORY_KIND_TRIGGER_MESSAGES)) {
       throw categoryError(TRANSACTION_ERRORS.categoryKindMismatch);
     }
+    throw error;
+  }
+}
+
+/**
+ * Порушення `Transaction_type_check` під час вставки переказу: категорії в ньому немає, рахунок
+ * «куди» заданий, тож лишається лише той самий рахунок (BR-14). Текст — назва обмеження в
+ * повідомленні PostgreSQL (міграція transactions, день 12).
+ */
+const TRANSFER_TYPE_CHECK_MESSAGES = ["Transaction_type_check"] as const;
+
+function sameAccountError(): BusinessRuleError {
+  return new BusinessRuleError("BR-14", TRANSFER_MESSAGES.sameAccount, {
+    toAccountId: [TRANSFER_MESSAGES.sameAccount],
+  });
+}
+
+/**
+ * Ввід переказу від будь-якого викликача: поля-ідентифікатори — схемою, сума, дата й опис — як у
+ * доходу/витрати; далі BR-14 (окремо — щоб помилка мала код правила).
+ */
+function assertTransferInput(input: TransferCreateInput): void {
+  const errors: Record<string, string[]> = {};
+  const parsed = transferFieldsSchema
+    .pick({ accountId: true, toAccountId: true, clientRequestId: true })
+    .safeParse(input);
+  if (!parsed.success) collectIssues(parsed.error.issues, errors);
+  collectValueErrors(input, errors);
+  throwIfErrors(errors);
+  if (isSameAccountTransfer(input.accountId, input.toAccountId)) throw sameAccountError();
+}
+
+/**
+ * Блокує (`FOR SHARE`) і перевіряє обидва рахунки переказу: існують і не в архіві (BR-15) —
+ * інакше `ValidationError` відповідного поля (обидва поля одразу). `FOR SHARE` змушує архівування
+ * чи видалення рахунку чекати кінця переказу. Спільні блокування між собою не конфліктують, тож
+ * сталий порядок (за id) — запас на випадок майбутніх ексклюзивних блокувань двох рахунків. Лише
+ * всередині транзакції БД.
+ */
+async function checkTransferAccounts(client: Tx, input: TransferCreateInput): Promise<void> {
+  const fields = [
+    ["accountId", input.accountId],
+    ["toAccountId", input.toAccountId],
+  ] as const;
+  const ordered = [...fields].sort(([, a], [, b]) => (a.toLowerCase() < b.toLowerCase() ? -1 : 1));
+  const errors: Record<string, string[]> = {};
+  for (const [field, id] of ordered) {
+    const account = await lockAccountForShare(id, client);
+    if (!account) errors[field] = [TRANSACTION_ERRORS.accountNotFound];
+    else if (account.archivedAt !== null) errors[field] = [TRANSACTION_ERRORS.accountArchived];
+  }
+  throwIfErrors(errors);
+}
+
+/**
+ * Створює переказ між власними рахунками (FIN-4, USER_FLOWS §3): рівно один запис `transfer` без
+ * категорії (BR-1, BR-13), що зменшує баланс рахунку «звідки» й збільшує баланс рахунку «куди» на
+ * ту саму суму й не входить у доходи й витрати (BR-2). Рахунки різні (BR-14 —
+ * `BusinessRuleError` з помилкою поля `toAccountId`), обидва існують і не в архіві (BR-15 —
+ * помилка поля). Від'ємний баланс рахунку «звідки» дозволено (PRODUCT Q9).
+ *
+ * Ідемпотентно за `clientRequestId`, як `createTransaction`: повтор (зокрема паралельний) повертає
+ * наявний запис; з `tx` викликача паралельний дубль перериває його транзакцію — помилка
+ * прокидається. Повтор повертає запис з цим ключем будь-якого типу — як `createTransaction`
+ * (форма має генерувати новий ключ для кожного типу, день 19). Перевірка й вставка — в одній
+ * транзакції БД; `Transaction_type_check` — остання лінія захисту BR-14: після такої помилки
+ * (як і після дубля ключа) транзакцію викликача (`tx`) PostgreSQL уже перервав — далі її не
+ * використовувати.
+ */
+export async function createTransfer(input: TransferCreateInput, tx?: Tx): Promise<Transaction> {
+  assertTransferInput(input);
+  const description = cleanDescription(input.description) || null;
+
+  const run = async (client: Tx): Promise<Transaction> => {
+    const existing = await findTransactionByClientRequestId(input.clientRequestId, client);
+    if (existing) return existing;
+
+    await checkTransferAccounts(client, input);
+
+    return insertTransaction(
+      {
+        type: "transfer",
+        amount: input.amount,
+        date: input.date,
+        accountId: input.accountId,
+        toAccountId: input.toAccountId,
+        description,
+        clientRequestId: input.clientRequestId,
+      },
+      client,
+    );
+  };
+
+  try {
+    return tx ? await run(tx) : await db.$transaction(run);
+  } catch (error) {
+    if (!tx && isUniqueViolation(error, CLIENT_REQUEST_ID_UNIQUE)) {
+      // Паралельний запит з тим самим ключем зберіг операцію першим — повертаємо її.
+      const stored = await findTransactionByClientRequestId(input.clientRequestId);
+      if (stored) return stored;
+    }
+    if (isCheckViolation(error, TRANSFER_TYPE_CHECK_MESSAGES)) throw sameAccountError();
     throw error;
   }
 }

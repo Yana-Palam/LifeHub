@@ -4,6 +4,7 @@ import type { CategoryOption } from "./category";
 import {
   INCOME_EXPENSE_TYPES,
   isReferenceAllowed,
+  isSameAccountTransfer,
   orderCategoryOptionsByRecentUse,
   pickDefaultAccountId,
   TRANSACTION_TYPE_LABELS,
@@ -108,5 +109,22 @@ describe("isReferenceAllowed (BR-15, PRODUCT Q17)", () => {
 
   it("нова операція (поточного значення немає) — архівний не можна", () => {
     expect(isReferenceAllowed({ id: "a", archived: true }, null)).toBe(false);
+  });
+});
+
+describe("isSameAccountTransfer (BR-14)", () => {
+  const A = "0192f5b4-7a3c-7cc1-8f00-00000000000a";
+  const B = "0192f5b4-7a3c-7cc1-8f00-00000000000b";
+
+  it("той самий рахунок — true", () => {
+    expect(isSameAccountTransfer(A, A)).toBe(true);
+  });
+
+  it("той самий uuid у різному регістрі — теж той самий рахунок", () => {
+    expect(isSameAccountTransfer(A, A.toUpperCase())).toBe(true);
+  });
+
+  it("різні рахунки — false", () => {
+    expect(isSameAccountTransfer(A, B)).toBe(false);
   });
 });

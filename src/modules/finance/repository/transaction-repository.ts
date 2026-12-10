@@ -35,7 +35,7 @@ function toTransaction(row: TransactionRow): Transaction {
   return { ...row, amount: toKopecks(row.amount), date: fromDbDate(row.date) };
 }
 
-/** Дані нового доходу чи витрати (переказ — день 18). */
+/** Дані нового доходу чи витрати. */
 export interface IncomeExpenseData {
   type: IncomeExpenseType;
   amount: Kopecks;
@@ -46,9 +46,22 @@ export interface IncomeExpenseData {
   clientRequestId: string;
 }
 
+/** Дані нового переказу (день 18): два рахунки, без категорії (BR-13, BR-14). */
+export interface TransferData {
+  type: "transfer";
+  amount: Kopecks;
+  date: IsoDate;
+  /** Рахунок «звідки». */
+  accountId: string;
+  /** Рахунок «куди», відмінний від `accountId`. */
+  toAccountId: string;
+  description: string | null;
+  clientRequestId: string;
+}
+
 /** Вставка; дубль `clientRequestId` — помилка унікальності P2002 (обробляє сервіс). */
 export async function insertTransaction(
-  data: IncomeExpenseData,
+  data: IncomeExpenseData | TransferData,
   client: DbClient = db,
 ): Promise<Transaction> {
   const row = await client.transaction.create({
