@@ -145,3 +145,11 @@ export function isReferenceAllowed(
 ): boolean {
   return !reference.archived || reference.id === currentId;
 }
+
+/**
+ * Переказ на той самий рахунок заборонено (BR-14): рахунки «звідки» й «куди» мають бути різні.
+ * Порівнюються uuid без урахування регістру — PostgreSQL вважає `A…` і `a…` тим самим значенням.
+ */
+export function isSameAccountTransfer(fromAccountId: string, toAccountId: string): boolean {
+  return fromAccountId.toLowerCase() === toAccountId.toLowerCase();
+}

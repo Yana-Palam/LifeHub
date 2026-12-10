@@ -5,6 +5,7 @@
 // День 15: дохід і витрата — типи, схема, ідемпотентне створення, варіанти форми.
 // День 16: історія операцій — курсорна пагінація, групування за датою, підсумки днів.
 // День 17: редагування (без зміни типу) і видалення операцій.
+// День 18: переказ між рахунками — схема (BR-14) і ідемпотентне створення.
 // Клієнтські компоненти імпортують схеми з "./schemas/account" напряму (без сервісів і Prisma).
 // UI модуля (components/, день 10) сторінки в src/app імпортують напряму з файлів компонентів:
 // index.ts лишається без React і Server Actions, бо його імпортують сид і integration-тести.
@@ -26,6 +27,7 @@ export {
 export {
   INCOME_EXPENSE_TYPES,
   isReferenceAllowed,
+  isSameAccountTransfer,
   orderCategoryOptionsByRecentUse,
   pickDefaultAccountId,
   TRANSACTION_DESCRIPTION_MAX_LENGTH,
@@ -126,13 +128,18 @@ export {
   parseTransactionId,
   transactionIdSchema,
   transactionUpdateSchema,
+  TRANSFER_MESSAGES,
+  transferCreateSchema,
   type TransactionCreateFormValues,
   type TransactionCreateInput,
   type TransactionUpdateFormValues,
   type TransactionUpdateInput,
+  type TransferCreateFormValues,
+  type TransferCreateInput,
 } from "./schemas/transaction";
 export {
   createTransaction,
+  createTransfer,
   deleteTransaction,
   getTransactionEditData,
   getTransactionFormOptions,
