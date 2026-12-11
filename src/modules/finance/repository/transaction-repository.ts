@@ -201,9 +201,18 @@ export interface IncomeExpenseUpdateData {
   description: string | null;
 }
 
+/** Нові значення переказу (день 19): два рахунки, без категорії; тип і ключ не змінюються. */
+export interface TransferUpdateData {
+  amount: Kopecks;
+  date: IsoDate;
+  accountId: string;
+  toAccountId: string;
+  description: string | null;
+}
+
 export async function updateTransactionRow(
   id: string,
-  data: IncomeExpenseUpdateData,
+  data: IncomeExpenseUpdateData | TransferUpdateData,
   client: DbClient = db,
 ): Promise<Transaction> {
   const row = await client.transaction.update({

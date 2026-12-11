@@ -40,11 +40,18 @@ function categoryLabel(category: NonNullable<HistoryItem["category"]>): string {
 
 const TYPE_NAMES = { income: "Дохід", expense: "Витрата", transfer: "Переказ" } as const;
 
+/** Підпис панелі редагування: що в ній можна змінити. */
+const EDIT_DESCRIPTIONS = {
+  income: "Сума, категорія, рахунок, дата й опис",
+  expense: "Сума, категорія, рахунок, дата й опис",
+  transfer: "Сума, рахунки, дата й опис",
+} as const;
+
 /**
- * Рядок історії. Дохід і витрата — кнопка, що відкриває редагування (день 17, USER_FLOWS §4);
- * переказ поки не редагується (дні 18–19) — звичайний рядок.
+ * Рядок історії — кнопка, що відкриває редагування (дні 17, 19, USER_FLOWS §4). Переказ —
+ * «Переказ · Звідки → Куди», сума без знака кольором переказу (BR-2: не дохід і не витрата).
  */
-function HistoryRow({ item, onOpen }: { item: HistoryItem; onOpen: (id: string) => void }) {
+function HistoryRow({ item, onOpen }: { item: HistoryItem; onOpen: (item: HistoryItem) => void }) {
   const isTransfer = item.type === "transfer";
   const title =
     item.description ?? (isTransfer ? "Переказ" : (item.category?.name ?? "Без категорії"));
@@ -85,13 +92,10 @@ function HistoryRow({ item, onOpen }: { item: HistoryItem; onOpen: (id: string) 
       </span>
     </>
   );
-  if (isTransfer) {
-    return <div className="flex min-h-16 items-center gap-3 px-4 py-3">{content}</div>;
-  }
   return (
     <button
       type="button"
-      onClick={() => onOpen(item.id)}
+      onClick={() => onOpen(item)}
       // Повна мітка для скрінрідера: тип, сума, назва, підпис і дата — як видно в рядку.
       aria-label={`${TYPE_NAMES[item.type]} ${amountText}, ${title}, ${meta}, ${formatDate(item.date)}`}
       className="flex min-h-16 w-full items-center gap-3 px-4 py-3 text-left transition-colors duration-(--dur-fast) hover:bg-accent focus-visible:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none focus-visible:ring-inset"
@@ -125,7 +129,7 @@ export function TransactionHistory({
   /** Поточна перша сторінка — щоб відкинути відповідь, що прийшла вже після скидання списку. */
   const baseRef = useRef(initialPage);
   /** Операція в панелі редагування; окремий прапорець — щоб вміст жив під час анімації закриття. */
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Pick<HistoryItem, "id" | "type"> | null>(null);
   const [editOpen, setEditOpen] = useState(false);
 
   // Нова перша сторінка з сервера (після збереження операції) — починаємо список спочатку.
@@ -213,8 +217,8 @@ export function TransactionHistory({
                 <li key={item.id} className="border-b last:border-b-0">
                   <HistoryRow
                     item={item}
-                    onOpen={(id) => {
-                      setEditingId(id);
+                    onOpen={(opened) => {
+                      setEditing({ id: opened.id, type: opened.type });
                       setEditOpen(true);
                     }}
                   />
@@ -263,13 +267,13 @@ export function TransactionHistory({
         open={editOpen}
         onOpenChange={setEditOpen}
         title="Редагування операції"
-        description="Сума, категорія, рахунок, дата й опис"
+        description={EDIT_DESCRIPTIONS[editing?.type ?? "expense"]}
       >
-        {editingId ? (
+        {editing ? (
           <EditTransactionPanel
             // Нове відкриття — свіжі дані й нова форма.
-            key={editingId}
-            transactionId={editingId}
+            key={editing.id}
+            transactionId={editing.id}
             onDone={() => setEditOpen(false)}
           />
         ) : null}

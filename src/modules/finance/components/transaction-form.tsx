@@ -14,7 +14,6 @@ import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { MoneyInput } from "@/shared/ui/money-input";
-import { ToggleGroup, ToggleGroupItem } from "@/shared/ui/toggle-group";
 
 import {
   createTransactionAction,
@@ -23,11 +22,9 @@ import {
 } from "../actions/transactions";
 import { groupCategoryOptions, type CategoryOption } from "../domain/category";
 import {
-  INCOME_EXPENSE_TYPES,
   TRANSACTION_DESCRIPTION_MAX_LENGTH,
-  TRANSACTION_TYPE_LABELS,
+  type IncomeExpenseEditData,
   type IncomeExpenseType,
-  type TransactionEditData,
   type TransactionFormOptions,
 } from "../domain/transaction";
 import {
@@ -36,6 +33,7 @@ import {
   type TransactionCreateInput,
 } from "../schemas/transaction";
 import { categoryDotClass } from "./category-color";
+import { OperationTypeToggle, type OperationDraft } from "./operation-type-toggle";
 
 const FIELDS = ["type", "amount", "date", "accountId", "categoryId", "description"] as const;
 type FieldName = (typeof FIELDS)[number];
@@ -57,7 +55,7 @@ export const TRANSACTION_UPDATE_RETRY_MESSAGE =
 
 /** Що потрібно формі в режимі редагування (день 17): операція й поточні архівні елементи. */
 export type TransactionFormEdit = Pick<
-  TransactionEditData,
+  IncomeExpenseEditData,
   "transaction" | "archivedAccount" | "archivedCategory"
 >;
 
@@ -90,10 +88,17 @@ function selectedParentId(
  * З `edit` (день 17, USER_FLOWS §4) — зміна наявної операції: поля заповнені, тип показано, але
  * не змінюється; поточні архівні рахунок чи категорію показано окремим чипом «в архіві» — їх
  * можна лишити, але інший архівний елемент обрати не можна (PRODUCT Q17).
+ *
+ * Нова операція (день 19): «Переказ» у сегменті типу викликає `onSwitchToTransfer` з уже
+ * введеним — панель показує форму переказу; `draft` і `clientRequestId` панель передає назад при
+ * поверненні, щоб введене й ключ не губились між перемиканнями.
  */
 export function TransactionForm({
   options,
   edit,
+  draft,
+  clientRequestId: givenRequestId,
+  onSwitchToTransfer,
   onSaved,
   onNotFound,
   onSubmittingChange,
@@ -102,6 +107,12 @@ export function TransactionForm({
   options: TransactionFormOptions;
   /** Режим редагування наявної операції; без нього — нова операція. */
   edit?: TransactionFormEdit;
+  /** Нова операція: введене раніше у формі переказу (день 19). */
+  draft?: OperationDraft;
+  /** Нова операція: ключ ідемпотентності, який зберігає панель; без нього — свій на відкриття. */
+  clientRequestId?: string;
+  /** Нова операція: вибрано «Переказ» — панель показує форму переказу (день 19). */
+  onSwitchToTransfer?: (draft: OperationDraft) => void;
   onSaved: (data: TransactionActionData) => void;
   /** Редагування: операції вже немає (видалено в іншій вкладці) — замість помилки у формі. */
   onNotFound?: () => void;
@@ -114,7 +125,8 @@ export function TransactionForm({
   // другого повідомлення (дубля й так не буде — той самий ключ).
   const [saved, setSaved] = useState(false);
   // Ключ ідемпотентності — один на відкриття форми (TECHNICAL_PLAN §5).
-  const [clientRequestId] = useState(() => newRequestId());
+  const [ownRequestId] = useState(() => newRequestId());
+  const clientRequestId = givenRequestId ?? ownRequestId;
   const form = useForm<TransactionCreateFormValues, unknown, TransactionCreateInput>({
     resolver: zodResolver(transactionCreateSchema),
     // У редагуванні схема та сама: поля перевіряються однаково, а `type` і `clientRequestId`
@@ -130,12 +142,16 @@ export function TransactionForm({
           clientRequestId,
         }
       : {
-          type: "expense",
-          amount: "",
-          date: todayInKyiv(),
-          accountId: options.defaultAccountId ?? "",
+          type: draft?.type ?? "expense",
+          amount: draft?.amount ?? "",
+          date: draft?.date ?? todayInKyiv(),
+          // Рахунок із чернетки — лише якщо він серед активних варіантів (BR-15).
+          accountId:
+            draft && options.accounts.some((account) => account.id === draft.accountId)
+              ? draft.accountId
+              : (options.defaultAccountId ?? ""),
           categoryId: "",
-          description: "",
+          description: draft?.description ?? "",
           clientRequestId,
         },
     mode: "onTouched",
@@ -233,41 +249,28 @@ export function TransactionForm({
         control={control}
         name="type"
         render={({ field }) => (
-          <div className="flex flex-col gap-1.5">
-            <ToggleGroup
-              type="single"
-              aria-label="Тип операції"
-              // Тип наявної операції не змінюється (USER_FLOWS §4): лише видалити й створити нову.
-              disabled={Boolean(edit)}
-              aria-describedby={edit ? "transaction-type-hint" : undefined}
-              value={field.value}
-              onValueChange={(value) => {
-                // Повторний тап по вибраному не знімає вибір; категорія іншого типу — скидається (BR-13).
-                if (!value || value === field.value) return;
-                field.onChange(value);
-                setValue("categoryId", "", { shouldValidate: false });
-              }}
-              className="grid w-full grid-cols-2 gap-1 rounded-[14px] bg-muted p-1"
-            >
-              {INCOME_EXPENSE_TYPES.map((value) => (
-                <ToggleGroupItem
-                  key={value}
-                  value={value}
-                  className="h-10 rounded-[10px]! text-sm font-bold text-muted-foreground transition-[background-color,color,box-shadow] duration-(--dur-base) hover:bg-transparent hover:text-foreground data-[state=on]:bg-card data-[state=on]:text-foreground data-[state=on]:shadow-card data-[state=on]:disabled:opacity-100 dark:data-[state=on]:bg-input"
-                >
-                  {TRANSACTION_TYPE_LABELS[value]}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-            {edit ? (
-              <p
-                id="transaction-type-hint"
-                className="px-1 text-[13px]/[18px] font-medium text-muted-foreground"
-              >
-                Тип не змінюється — видаліть операцію й створіть нову
-              </p>
-            ) : null}
-          </div>
+          <OperationTypeToggle
+            value={field.value}
+            // Тип наявної операції не змінюється (USER_FLOWS §4): лише видалити й створити нову.
+            disabled={Boolean(edit)}
+            hintId="transaction-type-hint"
+            onChange={(value) => {
+              if (value === "transfer") {
+                const current = getValues();
+                onSwitchToTransfer?.({
+                  type: current.type,
+                  amount: current.amount,
+                  date: current.date,
+                  accountId: current.accountId,
+                  description: current.description ?? "",
+                });
+                return;
+              }
+              // Категорія іншого типу — скидається (BR-13).
+              field.onChange(value);
+              setValue("categoryId", "", { shouldValidate: false });
+            }}
+          />
         )}
       />
 
@@ -530,7 +533,7 @@ function FieldError({ name, message }: { name: FieldName; message?: string }) {
  * Поточний архівний рахунок чи категорія операції (PRODUCT Q17): чип-«таблетка» з пунктирною
  * рамкою й позначкою «в архіві» (не лише колір). Вибраний, поки його не замінили іншим.
  */
-function ArchivedChip({
+export function ArchivedChip({
   label,
   selected,
   onSelect,

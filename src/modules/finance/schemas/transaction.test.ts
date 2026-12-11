@@ -9,6 +9,7 @@ import {
   transactionCreateSchema,
   transactionIdSchema,
   transactionUpdateSchema,
+  transferUpdateSchema,
 } from "./transaction";
 
 const ACCOUNT = "0192f5b4-7a3c-7cc1-8f00-000000000001";
@@ -228,5 +229,57 @@ describe("transferCreateSchema (день 18, BR-14)", () => {
     const errors = transferErrorsOf({ ...TRANSFER, date: "2026-02-30", clientRequestId: "x" });
     expect(Object.keys(errors).sort()).toEqual(["clientRequestId", "date"]);
     expect(transferCreateSchema.parse({ ...TRANSFER, description: "   " }).description).toBeNull();
+  });
+});
+
+describe("transferUpdateSchema (день 19, BR-14)", () => {
+  const TO_ACCOUNT = "0192f5b4-7a3c-7cc1-8f00-000000000003";
+  const CHANGES = {
+    amount: "1 250,50",
+    date: "2026-12-08",
+    accountId: ACCOUNT,
+    toAccountId: TO_ACCOUNT,
+    description: " Поповнення ",
+  };
+
+  it("розбирає поля переказу; ключ, тип і категорія відкидаються", () => {
+    const parsed = transferUpdateSchema.parse({
+      ...CHANGES,
+      type: "expense",
+      categoryId: CATEGORY,
+      clientRequestId: REQUEST,
+    });
+    expect(parsed).toEqual({
+      amount: 125050,
+      date: "2026-12-08",
+      accountId: ACCOUNT,
+      toAccountId: TO_ACCOUNT,
+      description: "Поповнення",
+    });
+  });
+
+  it("ключ ідемпотентності не потрібен", () => {
+    expect(transferUpdateSchema.safeParse(CHANGES).success).toBe(true);
+  });
+
+  it("той самий рахунок — помилка поля «куди» (BR-14)", () => {
+    const parsed = transferUpdateSchema.safeParse({ ...CHANGES, toAccountId: ACCOUNT });
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) {
+      expect(fieldErrorsFromZod(parsed.error)).toEqual({
+        toAccountId: [TRANSFER_MESSAGES.sameAccount],
+      });
+    }
+  });
+
+  it("сума 0 і порожній рахунок «куди» — помилки полів", () => {
+    const parsed = transferUpdateSchema.safeParse({ ...CHANGES, amount: "0", toAccountId: "" });
+    expect(parsed.success).toBe(false);
+    if (!parsed.success) {
+      expect(fieldErrorsFromZod(parsed.error)).toEqual({
+        amount: [TRANSACTION_MESSAGES.amountPositive],
+        toAccountId: [TRANSFER_MESSAGES.toAccountRequired],
+      });
+    }
   });
 });

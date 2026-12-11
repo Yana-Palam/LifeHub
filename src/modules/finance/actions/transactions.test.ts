@@ -8,7 +8,9 @@ const mocks = vi.hoisted(() => ({
   requireUser: vi.fn(),
   revalidatePath: vi.fn(),
   createTransaction: vi.fn(),
+  createTransfer: vi.fn(),
   updateTransaction: vi.fn(),
+  updateTransfer: vi.fn(),
   deleteTransaction: vi.fn(),
   getTransactionEditData: vi.fn(),
   getTransactionFormOptions: vi.fn(),
@@ -25,7 +27,9 @@ vi.mock("@/shared/dates", async (importOriginal) => ({
 }));
 vi.mock("../services/transactions", () => ({
   createTransaction: mocks.createTransaction,
+  createTransfer: mocks.createTransfer,
   updateTransaction: mocks.updateTransaction,
+  updateTransfer: mocks.updateTransfer,
   deleteTransaction: mocks.deleteTransaction,
   getTransactionEditData: mocks.getTransactionEditData,
   getTransactionFormOptions: mocks.getTransactionFormOptions,
@@ -37,11 +41,13 @@ vi.mock("../services/transaction-history", () => ({
 
 import {
   createTransactionAction,
+  createTransferAction,
   deleteTransactionAction,
   loadTransactionEditAction,
   loadTransactionFormAction,
   loadTransactionHistoryAction,
   updateTransactionAction,
+  updateTransferAction,
 } from "./transactions";
 
 const ACCOUNT = "0192f5b4-7a3c-7cc1-8f00-000000000001";
@@ -71,6 +77,29 @@ const STORED = {
   clientRequestId: REQUEST,
 };
 
+const TO_ACCOUNT = "0192f5b4-7a3c-7cc1-8f00-000000000003";
+
+const TRANSFER_VALUES = {
+  amount: "2 000",
+  date: "2026-12-07",
+  accountId: ACCOUNT,
+  toAccountId: TO_ACCOUNT,
+  description: " Зняття готівки ",
+  clientRequestId: REQUEST,
+};
+
+const STORED_TRANSFER = {
+  id: ID,
+  type: "transfer",
+  amount: 200_000,
+  date: "2026-12-07",
+  accountId: ACCOUNT,
+  toAccountId: TO_ACCOUNT,
+  categoryId: null,
+  description: "Зняття готівки",
+  clientRequestId: REQUEST,
+};
+
 class RedirectSignal extends Error {}
 
 beforeEach(() => {
@@ -88,6 +117,8 @@ describe("сесія", () => {
     ["updateTransactionAction", () => updateTransactionAction(ID, VALUES)],
     ["deleteTransactionAction", () => deleteTransactionAction(ID)],
     ["loadTransactionEditAction", () => loadTransactionEditAction(ID)],
+    ["createTransferAction", () => createTransferAction(TRANSFER_VALUES)],
+    ["updateTransferAction", () => updateTransferAction(ID, TRANSFER_VALUES)],
   ])("%s без сесії — редірект guard'а, сервіси не викликаються", async (_name, call) => {
     mocks.requireUser.mockRejectedValue(new RedirectSignal("NEXT_REDIRECT"));
     await expect(call()).rejects.toBeInstanceOf(RedirectSignal);
@@ -97,6 +128,8 @@ describe("сесія", () => {
     expect(mocks.updateTransaction).not.toHaveBeenCalled();
     expect(mocks.deleteTransaction).not.toHaveBeenCalled();
     expect(mocks.getTransactionEditData).not.toHaveBeenCalled();
+    expect(mocks.createTransfer).not.toHaveBeenCalled();
+    expect(mocks.updateTransfer).not.toHaveBeenCalled();
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
 });
@@ -328,13 +361,97 @@ describe("loadTransactionEditAction (день 17)", () => {
     expect(mocks.getTransactionEditData).toHaveBeenCalledWith(ID);
   });
 
-  it("переказ — конфлікт сервісу стає невдалим результатом", async () => {
+  it("конфлікт сервісу стає невдалим результатом", async () => {
     mocks.getTransactionEditData.mockRejectedValue(
-      new ConflictError("Перекази поки не редагуються"),
+      new ConflictError("Це переказ — змініть його формою переказу"),
     );
     await expect(loadTransactionEditAction(ID)).resolves.toMatchObject({
       ok: false,
       error: { code: "conflict" },
     });
+  });
+});
+
+describe("createTransferAction (день 19)", () => {
+  it("розбирає ввід схемою; повертає баланс рахунку «звідки»; оновлює сторінки", async () => {
+    mocks.createTransfer.mockResolvedValue(STORED_TRANSFER);
+    await expect(createTransferAction(TRANSFER_VALUES)).resolves.toEqual({
+      ok: true,
+      data: {
+        id: ID,
+        type: "transfer",
+        amount: 200_000,
+        accountId: ACCOUNT,
+        toAccountId: TO_ACCOUNT,
+        accountBalance: -5_000,
+      },
+    });
+    expect(mocks.createTransfer).toHaveBeenCalledWith({
+      amount: 200_000,
+      date: "2026-12-07",
+      accountId: ACCOUNT,
+      toAccountId: TO_ACCOUNT,
+      description: "Зняття готівки",
+      clientRequestId: REQUEST,
+    });
+    expect(mocks.getAccountBalances).toHaveBeenCalledWith({ asOf: "2026-12-07" });
+    expect(mocks.revalidatePath).toHaveBeenCalledTimes(3);
+  });
+
+  it("той самий рахунок — помилка поля «куди» схемою, сервіс не викликається (BR-14)", async () => {
+    const result = await createTransferAction({ ...TRANSFER_VALUES, toAccountId: ACCOUNT });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: "validation", fieldErrors: { toAccountId: [expect.any(String)] } },
+    });
+    expect(mocks.createTransfer).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("ключ уже належить витраті — конфлікт, а не дані витрати", async () => {
+    mocks.createTransfer.mockResolvedValue(STORED);
+    await expect(createTransferAction(TRANSFER_VALUES)).resolves.toMatchObject({
+      ok: false,
+      error: { code: "conflict" },
+    });
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+});
+
+describe("updateTransferAction (день 19)", () => {
+  it("ключ, тип і категорія з вводу не передаються сервісу; оновлює сторінки", async () => {
+    mocks.updateTransfer.mockResolvedValue(STORED_TRANSFER);
+    const result = await updateTransferAction(ID, {
+      ...TRANSFER_VALUES,
+      type: "expense",
+      categoryId: CATEGORY,
+    });
+    expect(result).toMatchObject({ ok: true, data: { type: "transfer", toAccountId: TO_ACCOUNT } });
+    expect(mocks.updateTransfer).toHaveBeenCalledWith(ID, {
+      amount: 200_000,
+      date: "2026-12-07",
+      accountId: ACCOUNT,
+      toAccountId: TO_ACCOUNT,
+      description: "Зняття готівки",
+    });
+    expect(mocks.revalidatePath).toHaveBeenCalledTimes(3);
+  });
+
+  it("некоректний id — not_found без оновлення сторінок", async () => {
+    await expect(updateTransferAction("x", TRANSFER_VALUES)).resolves.toMatchObject({
+      ok: false,
+      error: { code: "not_found" },
+    });
+    expect(mocks.updateTransfer).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("переказу вже немає — not_found і оновлення сторінок", async () => {
+    mocks.updateTransfer.mockRejectedValue(new NotFoundError("Операцію не знайдено"));
+    await expect(updateTransferAction(ID, TRANSFER_VALUES)).resolves.toMatchObject({
+      ok: false,
+      error: { code: "not_found" },
+    });
+    expect(mocks.revalidatePath).toHaveBeenCalledTimes(3);
   });
 });

@@ -3,13 +3,16 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
-import { formatUah } from "@/shared/money";
+import { newRequestId } from "@/shared/lib/request-id";
+import { formatUah, type Kopecks } from "@/shared/money";
 import { Button } from "@/shared/ui/button";
 import { useOperationSheet } from "@/shared/ui/new-operation-drawer";
 
 import { loadTransactionFormAction } from "../actions/transactions";
 import type { IncomeExpenseType, TransactionFormOptions } from "../domain/transaction";
+import type { OperationDraft } from "./operation-type-toggle";
 import { TransactionForm } from "./transaction-form";
+import { TransferForm } from "./transfer-form";
 
 type LoadState =
   | { status: "loading" }
@@ -24,16 +27,40 @@ const SAVED_LABELS: Readonly<Record<IncomeExpenseType, string>> = {
   income: "Дохід",
 };
 
+/** Попередження про від'ємний баланс рахунку після витрати чи переказу (USER_FLOWS §2). */
+function warnNegativeBalance(
+  options: TransactionFormOptions,
+  accountId: string,
+  balance: Kopecks | null,
+): void {
+  if (balance === null || balance >= 0) return;
+  const account = options.accounts.find((item) => item.id === accountId);
+  toast.warning(
+    `Баланс рахунку${account ? ` «${account.name}»` : ""} від'ємний: ${formatUah(balance)}`,
+  );
+}
+
 /**
  * Вміст панелі «Нова операція» (roadmap день 15): при кожному відкритті завантажує свіжі варіанти
  * (активні рахунки й категорії, BR-15) і показує форму доходу/витрати. Після збереження —
  * toast і закриття панелі; від'ємний баланс рахунку після витрати — попередження (USER_FLOWS §2).
+ *
+ * День 19: «Переказ» у сегменті типу показує форму переказу (USER_FLOWS §3). Перемикання зберігає
+ * суму, дату, рахунок і опис (`OperationDraft`); ключі ідемпотентності — окремі для форми
+ * доходу/витрати і для переказу й живуть, поки відкрита панель: повтор після збою мережі навіть
+ * після перемикання типу не створить дубль, а ключ одного виду ніколи не потрапить у інший.
  */
 export function NewTransactionPanel() {
   const { close } = useOperationSheet();
   const [state, setState] = useState<LoadState>({ status: "loading" });
-  // Нова спроба завантаження — новий ключ (кнопка «Спробувати ще раз»).
+  // Нова спроба завантаження варіантів (кнопка «Спробувати ще раз»).
   const [attempt, setAttempt] = useState(0);
+  const [mode, setMode] = useState<"incomeExpense" | "transfer">("incomeExpense");
+  const [draft, setDraft] = useState<OperationDraft | undefined>(undefined);
+  const [requestIds] = useState(() => ({
+    incomeExpense: newRequestId(),
+    transfer: newRequestId(),
+  }));
 
   useEffect(() => {
     // Завантаження при відкритті панелі; стан оновлюється лише після відповіді сервера.
@@ -91,18 +118,38 @@ export function NewTransactionPanel() {
   }
 
   const { options } = state;
+  if (mode === "transfer") {
+    return (
+      <TransferForm
+        options={options}
+        draft={draft}
+        clientRequestId={requestIds.transfer}
+        onNavigate={close}
+        onSwitchType={(next) => {
+          setDraft(next);
+          setMode("incomeExpense");
+        }}
+        onSaved={(data) => {
+          toast.success(`Переказ ${formatUah(data.amount)} збережено`);
+          warnNegativeBalance(options, data.accountId, data.accountBalance);
+          close();
+        }}
+      />
+    );
+  }
   return (
     <TransactionForm
       options={options}
+      draft={draft}
+      clientRequestId={requestIds.incomeExpense}
       onNavigate={close}
+      onSwitchToTransfer={(next) => {
+        setDraft(next);
+        setMode("transfer");
+      }}
       onSaved={(data) => {
         toast.success(`${SAVED_LABELS[data.type]} ${formatUah(data.amount)} збережено`);
-        if (data.accountBalance !== null && data.accountBalance < 0) {
-          const account = options.accounts.find((item) => item.id === data.accountId);
-          toast.warning(
-            `Баланс рахунку${account ? ` «${account.name}»` : ""} від'ємний: ${formatUah(data.accountBalance)}`,
-          );
-        }
+        warnNegativeBalance(options, data.accountId, data.accountBalance);
         close();
       }}
     />

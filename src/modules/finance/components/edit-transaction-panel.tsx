@@ -6,7 +6,7 @@ import { useEffect, useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { formatDate } from "@/shared/dates";
-import { formatUah } from "@/shared/money";
+import { formatUah, type Kopecks } from "@/shared/money";
 import type { ActionResult } from "@/shared/result";
 import {
   AlertDialog,
@@ -25,8 +25,16 @@ import {
   loadTransactionEditAction,
   type TransactionDeleteData,
 } from "../actions/transactions";
-import type { IncomeExpenseType, TransactionEditData } from "../domain/transaction";
+import type {
+  IncomeExpenseEditData,
+  TransactionAccountOption,
+  TransactionEditData,
+  TransactionFormOptions,
+  TransactionType,
+  TransferEditData,
+} from "../domain/transaction";
 import { TransactionForm } from "./transaction-form";
+import { TransferForm } from "./transfer-form";
 
 type LoadState =
   | { status: "loading" }
@@ -39,28 +47,56 @@ type LoadState =
 const LOAD_ERROR_MESSAGE = "Не вдалося завантажити операцію.";
 const DELETE_ERROR_MESSAGE = "Не вдалося видалити операцію, дані не змінено. Спробуйте ще раз.";
 
-/** Знахідний відмінок для повідомлень і діалогу: «Видалити витрату …?», «Дохід … видалено». */
-const ACCUSATIVE: Readonly<Record<IncomeExpenseType, { lower: string; upper: string }>> = {
+/** Знахідний відмінок для повідомлень і діалогу: «Видалити витрату …?», «Переказ … видалено». */
+const ACCUSATIVE: Readonly<Record<TransactionType, { lower: string; upper: string }>> = {
   expense: { lower: "витрату", upper: "Витрату" },
   income: { lower: "дохід", upper: "Дохід" },
+  transfer: { lower: "переказ", upper: "Переказ" },
 };
 
-/** Назви рахунку й категорії операції — серед активних варіантів або поточних архівних. */
+function isTransferEditData(data: TransactionEditData): data is TransferEditData {
+  return data.transaction.type === "transfer";
+}
+
+/** Назва рахунку — серед активних варіантів або поточний архівний. */
+function accountName(
+  options: TransactionFormOptions,
+  id: string,
+  archived: TransactionAccountOption | null,
+): string {
+  const account = options.accounts.find((item) => item.id === id) ?? archived;
+  return account?.name ?? "рахунок";
+}
+
+/**
+ * Опис операції для діалогу видалення (DESIGN.md §6: що видаляється й наслідки): назва, рахунок
+ * (для переказу — «Звідки → Куди») і рахунки, баланс яких зміниться.
+ */
 function describeTransaction(data: TransactionEditData) {
-  const { transaction, options, archivedAccount, archivedCategory } = data;
-  const account =
-    options.accounts.find((item) => item.id === transaction.accountId) ?? archivedAccount;
+  if (isTransferEditData(data)) {
+    const { transaction, options } = data;
+    const from = accountName(options, transaction.accountId, data.archivedFromAccount);
+    const to = accountName(options, transaction.toAccountId, data.archivedToAccount);
+    return {
+      title: transaction.description ?? "Переказ",
+      accounts: `${from} → ${to}`,
+      consequence: `Баланси рахунків «${from}» і «${to}» зміняться.`,
+    };
+  }
+  const { transaction, options, archivedAccount, archivedCategory }: IncomeExpenseEditData = data;
+  const name = accountName(options, transaction.accountId, archivedAccount);
   const category =
     options.categories[transaction.type].find((item) => item.id === transaction.categoryId) ??
     archivedCategory;
   return {
-    accountName: account?.name ?? "рахунок",
     title: transaction.description ?? category?.name ?? "Без категорії",
+    accounts: name,
+    consequence: `Баланс рахунку «${name}» зміниться.`,
   };
 }
 
 /**
- * Вміст панелі «Редагування операції» (roadmap день 17, USER_FLOWS §4): при кожному відкритті
+ * Вміст панелі «Редагування операції» (roadmap дні 17, 19, USER_FLOWS §4): при кожному відкритті
  * завантажує операцію й свіжі варіанти, показує форму в режимі редагування і кнопку «Видалити» з
  * діалогом підтвердження (DESIGN.md §6: що видаляється й наслідки). Після збереження чи
  * видалення — toast і `onDone` (закрити панель); список і баланси оновлює `revalidatePath`.
@@ -152,7 +188,7 @@ export function EditTransactionPanel({
 
   const { data } = state;
   const { transaction } = data;
-  const { accountName, title } = describeTransaction(data);
+  const { title, accounts, consequence } = describeTransaction(data);
   const typeLabel = ACCUSATIVE[transaction.type];
 
   const confirmDelete = () => {
@@ -177,31 +213,49 @@ export function EditTransactionPanel({
     });
   };
 
+  const onNotFound = () => {
+    // Операцію видалено в іншій вкладці (USER_FLOWS §4); дія вже оновила сторінки.
+    toast.info("Операцію вже видалено");
+    onDone();
+  };
+  /** Після збереження — toast і попередження про від'ємний баланс рахунку (витрата, «звідки»). */
+  const onSaved = (
+    saved: { accountId: string; accountBalance: Kopecks | null },
+    archived: TransactionAccountOption | null,
+  ) => {
+    toast.success("Зміни збережено");
+    if (saved.accountBalance !== null && saved.accountBalance < 0) {
+      const name =
+        data.options.accounts.find((item) => item.id === saved.accountId)?.name ??
+        (archived?.id === saved.accountId ? archived.name : null);
+      toast.warning(
+        `Баланс рахунку${name ? ` «${name}»` : ""} від'ємний: ${formatUah(saved.accountBalance)}`,
+      );
+    }
+    onDone();
+  };
+
   return (
     <div className="flex flex-col gap-4">
-      <TransactionForm
-        options={data.options}
-        edit={data}
-        onNavigate={onDone}
-        onSubmittingChange={setSaving}
-        onNotFound={() => {
-          // Операцію видалено в іншій вкладці (USER_FLOWS §4); дія вже оновила сторінки.
-          toast.info("Операцію вже видалено");
-          onDone();
-        }}
-        onSaved={(saved) => {
-          toast.success("Зміни збережено");
-          if (saved.accountBalance !== null && saved.accountBalance < 0) {
-            const account =
-              data.options.accounts.find((item) => item.id === saved.accountId) ??
-              (data.archivedAccount?.id === saved.accountId ? data.archivedAccount : undefined);
-            toast.warning(
-              `Баланс рахунку${account ? ` «${account.name}»` : ""} від'ємний: ${formatUah(saved.accountBalance)}`,
-            );
-          }
-          onDone();
-        }}
-      />
+      {isTransferEditData(data) ? (
+        <TransferForm
+          options={data.options}
+          edit={data}
+          onNavigate={onDone}
+          onSubmittingChange={setSaving}
+          onNotFound={onNotFound}
+          onSaved={(saved) => onSaved(saved, data.archivedFromAccount)}
+        />
+      ) : (
+        <TransactionForm
+          options={data.options}
+          edit={data}
+          onNavigate={onDone}
+          onSubmittingChange={setSaving}
+          onNotFound={onNotFound}
+          onSaved={(saved) => onSaved(saved, data.archivedAccount)}
+        />
+      )}
       <Button
         type="button"
         variant="ghost"
@@ -225,8 +279,8 @@ export function EditTransactionPanel({
               Видалити {typeLabel.lower} {formatUah(transaction.amount)}?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {title} · {accountName} · {formatDate(transaction.date)}. Баланс рахунку «
-              {accountName}» зміниться. Відновити операцію не можна.
+              {title} · {accounts} · {formatDate(transaction.date)}. {consequence} Відновити
+              операцію не можна.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

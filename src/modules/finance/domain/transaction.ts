@@ -122,17 +122,45 @@ export interface EditableTransaction {
 }
 
 /**
- * Дані форми редагування (roadmap день 17, PRODUCT Q17): операція, варіанти форми (лише активні,
- * BR-15) і поточні рахунок чи категорія операції, якщо вони в архіві: їх можна лишити, але
- * обрати інший архівний елемент не можна. `null` — поточний елемент активний (є серед варіантів).
+ * Дані форми редагування доходу чи витрати (roadmap день 17, PRODUCT Q17): операція, варіанти
+ * форми (лише активні, BR-15) і поточні рахунок чи категорія операції, якщо вони в архіві: їх
+ * можна лишити, але обрати інший архівний елемент не можна. `null` — поточний елемент активний
+ * (є серед варіантів).
  */
-export interface TransactionEditData {
+export interface IncomeExpenseEditData {
   transaction: EditableTransaction;
   options: TransactionFormOptions;
   archivedAccount: TransactionAccountOption | null;
   /** Архівна категорія або підкатегорія архівного батька — з назвою батька (PRODUCT Q16). */
   archivedCategory: CategoryOption | null;
 }
+
+/** Переказ у тому вигляді, в якому його редагує форма переказу (день 19; тип не змінюється). */
+export interface EditableTransfer {
+  id: string;
+  type: "transfer";
+  amount: Kopecks;
+  date: IsoDate;
+  /** Рахунок «звідки». */
+  accountId: string;
+  /** Рахунок «куди». */
+  toAccountId: string;
+  description: string | null;
+}
+
+/**
+ * Дані форми редагування переказу (день 19, USER_FLOWS §4, PRODUCT Q17): поточний архівний
+ * рахунок можна лишити лише в його ролі («звідки» чи «куди»); `null` — рахунок активний.
+ */
+export interface TransferEditData {
+  transaction: EditableTransfer;
+  options: TransactionFormOptions;
+  archivedFromAccount: TransactionAccountOption | null;
+  archivedToAccount: TransactionAccountOption | null;
+}
+
+/** Дані панелі редагування: вид форми визначає `transaction.type`. */
+export type TransactionEditData = IncomeExpenseEditData | TransferEditData;
 
 /**
  * Чи можна зберегти операцію з цим рахунком чи категорією (BR-15, PRODUCT Q17): активний елемент —
@@ -152,4 +180,19 @@ export function isReferenceAllowed(
  */
 export function isSameAccountTransfer(fromAccountId: string, toAccountId: string): boolean {
   return fromAccountId.toLowerCase() === toAccountId.toLowerCase();
+}
+
+/**
+ * Рахунки переказу після вибору рахунку «звідки» у формі (день 19, BR-14): якщо він збігається з
+ * уже вибраним «куди», «куди» скидається (`""`) — переказ на той самий рахунок не обрати.
+ */
+export function selectTransferFromAccount(
+  current: { toAccountId: string },
+  fromAccountId: string,
+): { accountId: string; toAccountId: string } {
+  const toAccountId =
+    current.toAccountId !== "" && isSameAccountTransfer(fromAccountId, current.toAccountId)
+      ? ""
+      : current.toAccountId;
+  return { accountId: fromAccountId, toAccountId };
 }

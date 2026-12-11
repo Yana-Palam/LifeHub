@@ -7,6 +7,7 @@ import {
   isSameAccountTransfer,
   orderCategoryOptionsByRecentUse,
   pickDefaultAccountId,
+  selectTransferFromAccount,
   TRANSACTION_TYPE_LABELS,
   TRANSACTION_TYPES,
 } from "./transaction";
@@ -126,5 +127,32 @@ describe("isSameAccountTransfer (BR-14)", () => {
 
   it("різні рахунки — false", () => {
     expect(isSameAccountTransfer(A, B)).toBe(false);
+  });
+});
+
+describe("selectTransferFromAccount (день 19, BR-14)", () => {
+  const A = "0192f5b4-7a3c-7cc1-8f00-00000000000a";
+  const B = "0192f5b4-7a3c-7cc1-8f00-00000000000b";
+
+  it("інший рахунок «звідки» — «куди» лишається", () => {
+    expect(selectTransferFromAccount({ toAccountId: B }, A)).toEqual({
+      accountId: A,
+      toAccountId: B,
+    });
+  });
+
+  it("«звідки» = вибраний «куди» — «куди» скидається", () => {
+    expect(selectTransferFromAccount({ toAccountId: A }, A)).toEqual({
+      accountId: A,
+      toAccountId: "",
+    });
+    expect(selectTransferFromAccount({ toAccountId: A.toUpperCase() }, A).toAccountId).toBe("");
+  });
+
+  it("«куди» ще не вибрано — лишається порожнім", () => {
+    expect(selectTransferFromAccount({ toAccountId: "" }, A)).toEqual({
+      accountId: A,
+      toAccountId: "",
+    });
   });
 });

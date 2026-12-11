@@ -124,12 +124,11 @@ export const transferFieldsSchema = z.object({
   clientRequestId: z.uuid({ error: TRANSACTION_MESSAGES.invalidRequest }),
 });
 
-/**
- * Новий переказ між власними рахунками (FIN-4, USER_FLOWS §3, roadmap день 18): рахунки
- * «звідки» (`accountId`) і «куди» (`toAccountId`) різні (BR-14) — інакше помилка поля
- * `toAccountId`. Перевіряється, коли решта полів коректна (уточнення Zod після розбору).
- */
-export const transferCreateSchema = transferFieldsSchema.superRefine((value, context) => {
+/** Уточнення BR-14: рахунки «звідки» й «куди» різні — інакше помилка поля `toAccountId`. */
+function refineDifferentAccounts(
+  value: { accountId: string; toAccountId: string },
+  context: z.RefinementCtx,
+): void {
   if (isSameAccountTransfer(value.accountId, value.toAccountId)) {
     context.addIssue({
       code: "custom",
@@ -137,12 +136,33 @@ export const transferCreateSchema = transferFieldsSchema.superRefine((value, con
       message: TRANSFER_MESSAGES.sameAccount,
     });
   }
-});
+}
+
+/**
+ * Новий переказ між власними рахунками (FIN-4, USER_FLOWS §3, roadmap день 18): рахунки
+ * «звідки» (`accountId`) і «куди» (`toAccountId`) різні (BR-14) — інакше помилка поля
+ * `toAccountId`. Перевіряється, коли решта полів коректна (уточнення Zod після розбору).
+ */
+export const transferCreateSchema = transferFieldsSchema.superRefine(refineDifferentAccounts);
 
 /** Значення полів форми переказу (рядки). */
 export type TransferCreateFormValues = z.input<typeof transferCreateSchema>;
 /** Розібраний ввід, який приймає `createTransfer`. */
 export type TransferCreateInput = z.output<typeof transferCreateSchema>;
+
+/**
+ * Зміна переказу (roadmap день 19, USER_FLOWS §4): ті самі поля без ключа ідемпотентності
+ * (повторне збереження тих самих значень нічого не дублює) і з тим самим правилом BR-14.
+ * Зайві поля (`type`, `categoryId`, `clientRequestId`) відкидаються.
+ */
+export const transferUpdateSchema = transferFieldsSchema
+  .omit({ clientRequestId: true })
+  .superRefine(refineDifferentAccounts);
+
+/** Значення полів форми редагування переказу (рядки). */
+export type TransferUpdateFormValues = z.input<typeof transferUpdateSchema>;
+/** Розібраний ввід, який приймає `updateTransfer`. */
+export type TransferUpdateInput = z.output<typeof transferUpdateSchema>;
 
 /** Id операції з клієнта (редагування, видалення). */
 export const transactionIdSchema = z.uuid({ error: TRANSACTION_MESSAGES.notFound });
