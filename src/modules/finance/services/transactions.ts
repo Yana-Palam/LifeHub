@@ -18,6 +18,7 @@ import {
   TRANSACTION_DESCRIPTION_MAX_LENGTH,
   type IncomeExpenseType,
   type Transaction,
+  type TransactionAccountOption,
   type TransactionEditData,
   type TransactionFormOptions,
 } from "../domain/transaction";
@@ -47,6 +48,7 @@ import {
   type TransactionCreateInput,
   type TransactionUpdateInput,
   type TransferCreateInput,
+  type TransferUpdateInput,
 } from "../schemas/transaction";
 import { listCategoryOptions } from "./categories";
 
@@ -56,7 +58,8 @@ export const TRANSACTION_ERRORS = {
   categoryNotFound: "Категорію не знайдено — оберіть іншу",
   categoryArchived: "Категорія в архіві — оберіть іншу",
   categoryKindMismatch: "Категорія має інший тип — оберіть категорію цього типу операції",
-  transferNotEditable: "Перекази поки не редагуються",
+  transferNotEditable: "Це переказ — змініть його формою переказу",
+  notTransfer: "Це не переказ — змініть операцію формою доходу чи витрати",
 } as const;
 
 /** Унікальний індекс ключа ідемпотентності (міграція transactions, день 12). */
@@ -258,11 +261,13 @@ function sameAccountError(): BusinessRuleError {
  * Ввід переказу від будь-якого викликача: поля-ідентифікатори — схемою, сума, дата й опис — як у
  * доходу/витрати; далі BR-14 (окремо — щоб помилка мала код правила).
  */
-function assertTransferInput(input: TransferCreateInput): void {
+function assertTransferInput(input: TransferCreateInput | TransferUpdateInput): void {
   const errors: Record<string, string[]> = {};
-  const parsed = transferFieldsSchema
-    .pick({ accountId: true, toAccountId: true, clientRequestId: true })
-    .safeParse(input);
+  const parsed = (
+    "clientRequestId" in input
+      ? transferFieldsSchema.pick({ accountId: true, toAccountId: true, clientRequestId: true })
+      : transferFieldsSchema.pick({ accountId: true, toAccountId: true })
+  ).safeParse(input);
   if (!parsed.success) collectIssues(parsed.error.issues, errors);
   collectValueErrors(input, errors);
   throwIfErrors(errors);
@@ -273,10 +278,15 @@ function assertTransferInput(input: TransferCreateInput): void {
  * Блокує (`FOR SHARE`) і перевіряє обидва рахунки переказу: існують і не в архіві (BR-15) —
  * інакше `ValidationError` відповідного поля (обидва поля одразу). `FOR SHARE` змушує архівування
  * чи видалення рахунку чекати кінця переказу. Спільні блокування між собою не конфліктують, тож
- * сталий порядок (за id) — запас на випадок майбутніх ексклюзивних блокувань двох рахунків. Лише
- * всередині транзакції БД.
+ * сталий порядок (за id) — запас на випадок майбутніх ексклюзивних блокувань двох рахунків.
+ * `current` — рахунки переказу, що редагується (день 19): поточний архівний рахунок можна лишити
+ * в тій самій ролі (PRODUCT Q17). Лише всередині транзакції БД.
  */
-async function checkTransferAccounts(client: Tx, input: TransferCreateInput): Promise<void> {
+async function checkTransferAccounts(
+  client: Tx,
+  input: { accountId: string; toAccountId: string },
+  current: { accountId: string; toAccountId: string } | null,
+): Promise<void> {
   const fields = [
     ["accountId", input.accountId],
     ["toAccountId", input.toAccountId],
@@ -286,7 +296,14 @@ async function checkTransferAccounts(client: Tx, input: TransferCreateInput): Pr
   for (const [field, id] of ordered) {
     const account = await lockAccountForShare(id, client);
     if (!account) errors[field] = [TRANSACTION_ERRORS.accountNotFound];
-    else if (account.archivedAt !== null) errors[field] = [TRANSACTION_ERRORS.accountArchived];
+    else if (
+      !isReferenceAllowed(
+        { id: account.id, archived: account.archivedAt !== null },
+        current?.[field] ?? null,
+      )
+    ) {
+      errors[field] = [TRANSACTION_ERRORS.accountArchived];
+    }
   }
   throwIfErrors(errors);
 }
@@ -314,7 +331,7 @@ export async function createTransfer(input: TransferCreateInput, tx?: Tx): Promi
     const existing = await findTransactionByClientRequestId(input.clientRequestId, client);
     if (existing) return existing;
 
-    await checkTransferAccounts(client, input);
+    await checkTransferAccounts(client, input, null);
 
     return insertTransaction(
       {
@@ -343,6 +360,54 @@ export async function createTransfer(input: TransferCreateInput, tx?: Tx): Promi
   }
 }
 
+/**
+ * Змінює переказ (FIN-4, USER_FLOWS §4, roadmap день 19): суму, дату, обидва рахунки й опис. Тип
+ * не змінюється: дохід чи витрата — `ConflictError` (їх змінює `updateTransaction`). В одній
+ * транзакції БД переказ блокується (`FOR NO KEY UPDATE`), рахунки — `FOR SHARE`, як під час
+ * створення: різні (BR-14 — `BusinessRuleError`), існують і не в архіві, але поточний архівний
+ * рахунок можна лишити в тій самій ролі (BR-15, PRODUCT Q17). Немає операції — `NotFoundError`.
+ * Баланси обох рахунків не зберігаються — перераховуються самі (PRODUCT §10.2).
+ */
+export async function updateTransfer(
+  id: string,
+  input: TransferUpdateInput,
+  tx?: Tx,
+): Promise<Transaction> {
+  parseTransactionId(id);
+  assertTransferInput(input);
+  const description = cleanDescription(input.description) || null;
+
+  const run = async (client: Tx): Promise<Transaction> => {
+    const current = await lockTransactionForUpdate(id, client, "update");
+    if (!current) throw notFound();
+    if (current.type !== "transfer" || current.toAccountId === null) {
+      throw new ConflictError(TRANSACTION_ERRORS.notTransfer);
+    }
+    await checkTransferAccounts(client, input, {
+      accountId: current.accountId,
+      toAccountId: current.toAccountId,
+    });
+    return updateTransactionRow(
+      id,
+      {
+        amount: input.amount,
+        date: input.date,
+        accountId: input.accountId,
+        toAccountId: input.toAccountId,
+        description,
+      },
+      client,
+    );
+  };
+
+  try {
+    return tx ? await run(tx) : await db.$transaction(run);
+  } catch (error) {
+    if (isCheckViolation(error, TRANSFER_TYPE_CHECK_MESSAGES)) throw sameAccountError();
+    throw error;
+  }
+}
+
 /** Тип операції, яку можна редагувати формою доходу/витрати; переказ — `null` (дні 18–19). */
 function editableType(transaction: Transaction): IncomeExpenseType | null {
   return transaction.type === "income" || transaction.type === "expense" ? transaction.type : null;
@@ -353,7 +418,7 @@ function editableType(transaction: Transaction): IncomeExpenseType | null {
  * змінюється — категорія має бути типу самої операції (BR-13). В одній транзакції БД операція
  * блокується (`FOR UPDATE`), рахунок і категорія — як під час створення; нові архівні рахунок чи
  * категорія відхиляються, а поточні архівні можна лишити (BR-15, PRODUCT Q17). Немає операції —
- * `NotFoundError`; переказ — `ConflictError` (його редагування — з днем 19). Баланс не
+ * `NotFoundError`; переказ — `ConflictError` (його змінює `updateTransfer`, день 19). Баланс не
  * зберігається, тож перераховується з нових даних сам (PRODUCT §10.2).
  */
 export async function updateTransaction(
@@ -414,28 +479,56 @@ export async function deleteTransaction(id: string, tx?: Tx): Promise<Transactio
   return tx ? run(tx) : db.$transaction(run);
 }
 
+/** Поточний рахунок операції, якщо його вже немає серед активних варіантів (архів, Q17). */
+async function archivedAccountOption(
+  options: TransactionFormOptions,
+  accountId: string,
+): Promise<TransactionAccountOption | null> {
+  if (options.accounts.some((account) => account.id === accountId)) return null;
+  const account = await findAccountById(accountId);
+  return account ? { id: account.id, name: account.name, kind: account.kind } : null;
+}
+
 /**
- * Дані форми редагування (день 17): операція, свіжі варіанти форми й поточні рахунок чи
- * категорія, якщо їх уже немає серед активних варіантів (архів — PRODUCT Q17). Немає операції —
- * `NotFoundError`; переказ — `ConflictError`.
+ * Дані форми редагування (дні 17, 19): операція, свіжі варіанти форми й поточні рахунки чи
+ * категорія, якщо їх уже немає серед активних варіантів (архів — PRODUCT Q17). Для переказу —
+ * обидва рахунки окремо за роллю. Немає операції — `NotFoundError`.
  */
 export async function getTransactionEditData(id: string): Promise<TransactionEditData> {
   parseTransactionId(id);
   const transaction = await findTransactionById(id);
   if (!transaction) throw notFound();
+
+  if (transaction.type === "transfer") {
+    const toAccountId = transaction.toAccountId;
+    // CHECK `Transaction_type_check` гарантує рахунок «куди» в переказі.
+    if (toAccountId === null) throw new ConflictError(TRANSACTION_ERRORS.notTransfer);
+    const options = await getTransactionFormOptions();
+    return {
+      transaction: {
+        id: transaction.id,
+        type: "transfer",
+        amount: transaction.amount,
+        date: transaction.date,
+        accountId: transaction.accountId,
+        toAccountId,
+        description: transaction.description,
+      },
+      options,
+      archivedFromAccount: await archivedAccountOption(options, transaction.accountId),
+      archivedToAccount: await archivedAccountOption(options, toAccountId),
+    };
+  }
+
   const type = editableType(transaction);
   const categoryId = transaction.categoryId;
   if (!type || categoryId === null) {
-    throw new ConflictError(TRANSACTION_ERRORS.transferNotEditable);
+    // Недосяжно: CHECK `Transaction_type_check` вимагає категорію в доході й витраті.
+    throw new Error(`Операція ${transaction.id} без категорії — порушено інваріант БД`);
   }
 
   const options = await getTransactionFormOptions();
-
-  let archivedAccount: TransactionEditData["archivedAccount"] = null;
-  if (!options.accounts.some((account) => account.id === transaction.accountId)) {
-    const account = await findAccountById(transaction.accountId);
-    if (account) archivedAccount = { id: account.id, name: account.name, kind: account.kind };
-  }
+  const archivedAccount = await archivedAccountOption(options, transaction.accountId);
 
   let archivedCategory: CategoryOption | null = null;
   if (!options.categories[type].some((option) => option.id === categoryId)) {

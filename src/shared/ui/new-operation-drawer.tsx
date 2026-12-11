@@ -39,7 +39,7 @@ export function NewOperationDrawer({
       open={open}
       onOpenChange={setOpen}
       title="Нова операція"
-      description="Витрата або дохід"
+      description="Витрата, дохід або переказ"
       trigger={trigger}
     >
       <OperationSheetContext.Provider value={context}>{children}</OperationSheetContext.Provider>

@@ -18,6 +18,7 @@ import {
   getTransactionFormOptions,
   TRANSACTION_ERRORS,
   updateTransaction,
+  type IncomeExpenseEditData,
   type TransactionCreateInput,
   type TransactionUpdateInput,
 } from "@/modules/finance";
@@ -439,7 +440,7 @@ describe("зміна операції (день 17, USER_FLOWS §4)", () => {
     await expect(updateTransaction("abc", changes())).rejects.toBeInstanceOf(NotFoundError);
   });
 
-  it("переказ не редагується цією дією — ConflictError, дані не змінено", async () => {
+  it("переказ не змінюється формою доходу/витрати — ConflictError, дані не змінено (день 19: свій сервіс)", async () => {
     const transfer = await db.transaction.create({
       data: {
         type: "transfer",
@@ -451,7 +452,8 @@ describe("зміна операції (день 17, USER_FLOWS §4)", () => {
       },
     });
     await expect(updateTransaction(transfer.id, changes())).rejects.toBeInstanceOf(ConflictError);
-    await expect(getTransactionEditData(transfer.id)).rejects.toBeInstanceOf(ConflictError);
+    // З дня 19 переказ відкривається на редагування — дані його форми (USER_FLOWS §4).
+    expect((await getTransactionEditData(transfer.id)).transaction.type).toBe("transfer");
     expect(await db.transaction.findUniqueOrThrow({ where: { id: transfer.id } })).toMatchObject({
       type: "transfer",
       categoryId: null,
@@ -500,7 +502,7 @@ describe("видалення операції (день 17, USER_FLOWS §4)", ()
 describe("getTransactionEditData (день 17)", () => {
   it("активні рахунок і категорія — без архівних позначок", async () => {
     const created = await createTransaction(input({ categoryId: cafe.id }));
-    const data = await getTransactionEditData(created.id);
+    const data = (await getTransactionEditData(created.id)) as IncomeExpenseEditData;
     expect(data.transaction).toEqual({
       id: created.id,
       type: "expense",
@@ -519,7 +521,7 @@ describe("getTransactionEditData (день 17)", () => {
     const created = await createTransaction(input({ categoryId: cafe.id }));
     await archiveAccount(card.id);
     await archiveCategory(food.id);
-    const data = await getTransactionEditData(created.id);
+    const data = (await getTransactionEditData(created.id)) as IncomeExpenseEditData;
     expect(data.archivedAccount).toEqual({ id: card.id, name: "Картка", kind: "bank" });
     expect(data.archivedCategory).toEqual({
       id: cafe.id,

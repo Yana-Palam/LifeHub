@@ -6,6 +6,7 @@
 // День 16: історія операцій — курсорна пагінація, групування за датою, підсумки днів.
 // День 17: редагування (без зміни типу) і видалення операцій.
 // День 18: переказ між рахунками — схема (BR-14) і ідемпотентне створення.
+// День 19: зміна переказу (схема, сервіс) і дані його форми редагування.
 // Клієнтські компоненти імпортують схеми з "./schemas/account" напряму (без сервісів і Prisma).
 // UI модуля (components/, день 10) сторінки в src/app імпортують напряму з файлів компонентів:
 // index.ts лишається без React і Server Actions, бо його імпортують сид і integration-тести.
@@ -30,16 +31,20 @@ export {
   isSameAccountTransfer,
   orderCategoryOptionsByRecentUse,
   pickDefaultAccountId,
+  selectTransferFromAccount,
   TRANSACTION_DESCRIPTION_MAX_LENGTH,
   TRANSACTION_TYPE_LABELS,
   TRANSACTION_TYPES,
   type EditableTransaction,
+  type EditableTransfer,
+  type IncomeExpenseEditData,
   type IncomeExpenseType,
   type Transaction,
   type TransactionAccountOption,
   type TransactionEditData,
   type TransactionFormOptions,
   type TransactionType,
+  type TransferEditData,
 } from "./domain/transaction";
 export {
   appendHistoryItems,
@@ -130,12 +135,15 @@ export {
   transactionUpdateSchema,
   TRANSFER_MESSAGES,
   transferCreateSchema,
+  transferUpdateSchema,
   type TransactionCreateFormValues,
   type TransactionCreateInput,
   type TransactionUpdateFormValues,
   type TransactionUpdateInput,
   type TransferCreateFormValues,
   type TransferCreateInput,
+  type TransferUpdateFormValues,
+  type TransferUpdateInput,
 } from "./schemas/transaction";
 export {
   createTransaction,
@@ -145,6 +153,7 @@ export {
   getTransactionFormOptions,
   TRANSACTION_ERRORS,
   updateTransaction,
+  updateTransfer,
 } from "./services/transactions";
 export { HISTORY_MESSAGES, historyCursorSchema } from "./schemas/transaction-history";
 export { listTransactionHistory, type HistoryOptions } from "./services/transaction-history";
