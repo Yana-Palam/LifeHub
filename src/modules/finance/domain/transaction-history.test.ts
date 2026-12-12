@@ -6,7 +6,10 @@ import { toKopecks } from "@/shared/money";
 import {
   appendHistoryItems,
   encodeHistoryCursor,
+  formatHistoryPeriod,
   groupHistoryByDate,
+  hasActiveFilters,
+  historyFiltersToSearchParams,
   parseHistoryCursor,
   signedHistoryAmount,
   type HistoryItem,
@@ -96,5 +99,49 @@ describe("signedHistoryAmount", () => {
     expect(signedHistoryAmount({ type: "expense", amount })).toBe(-123_456);
     expect(signedHistoryAmount({ type: "income", amount })).toBe(123_456);
     expect(signedHistoryAmount({ type: "transfer", amount })).toBe(123_456);
+  });
+});
+
+describe("фільтри історії", () => {
+  it("hasActiveFilters", () => {
+    expect(hasActiveFilters({})).toBe(false);
+    expect(hasActiveFilters({ query: undefined })).toBe(false);
+    expect(hasActiveFilters({ type: "income" })).toBe(true);
+  });
+
+  it("historyFiltersToSearchParams — сталий порядок і короткі назви параметрів", () => {
+    const params = historyFiltersToSearchParams({
+      query: "кава",
+      type: "expense",
+      categoryId: "c",
+      accountId: "a",
+      to: toIsoDate("2026-11-30"),
+      from: toIsoDate("2026-11-01"),
+    });
+    expect(params.toString()).toBe(
+      "from=2026-11-01&to=2026-11-30&account=a&category=c&type=expense&q=%D0%BA%D0%B0%D0%B2%D0%B0",
+    );
+    expect(historyFiltersToSearchParams({}).toString()).toBe("");
+  });
+});
+
+describe("formatHistoryPeriod", () => {
+  const period = (from?: string, to?: string) =>
+    formatHistoryPeriod({
+      from: from === undefined ? undefined : toIsoDate(from),
+      to: to === undefined ? undefined : toIsoDate(to),
+    });
+
+  it.each([
+    [undefined, undefined, null],
+    ["2026-11-01", "2026-11-30", "Листопад 2026"],
+    ["2028-02-01", "2028-02-29", "Лютий 2028"],
+    ["2026-11-01", "2026-11-29", "01.11.2026 – 29.11.2026"],
+    ["2026-11-24", "2026-11-24", "24.11.2026"],
+    ["2026-11-30", "2026-12-06", "30.11.2026 – 06.12.2026"],
+    ["2026-11-01", undefined, "з 01.11.2026"],
+    [undefined, "2026-11-30", "по 30.11.2026"],
+  ])("%s – %s → %s", (from, to, expected) => {
+    expect(period(from, to)).toBe(expected);
   });
 });

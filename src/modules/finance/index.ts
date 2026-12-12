@@ -47,16 +47,30 @@ export {
   type TransferEditData,
 } from "./domain/transaction";
 export {
+  historyCategoryLabel,
+  toHistoryAccountOptions,
+  toHistoryCategoryOptions,
+  type HistoryAccountOption,
+  type HistoryCategoryOption,
+} from "./domain/history-filter-options";
+export {
   appendHistoryItems,
   encodeHistoryCursor,
+  formatHistoryPeriod,
   groupHistoryByDate,
+  hasActiveFilters,
   HISTORY_PAGE_SIZE,
+  HISTORY_QUERY_MAX_LENGTH,
+  HISTORY_SEARCH_PARAMS,
+  historyFiltersToSearchParams,
   parseHistoryCursor,
   signedHistoryAmount,
   type HistoryCursor,
   type HistoryDayGroup,
+  type HistoryFilters,
   type HistoryItem,
   type HistoryPage,
+  type HistorySummary,
 } from "./domain/transaction-history";
 export {
   buildCategoryTree,
@@ -155,5 +169,10 @@ export {
   updateTransaction,
   updateTransfer,
 } from "./services/transactions";
-export { HISTORY_MESSAGES, historyCursorSchema } from "./schemas/transaction-history";
+export {
+  HISTORY_MESSAGES,
+  historyCursorSchema,
+  historyFiltersSchema,
+  parseHistorySearchParams,
+} from "./schemas/transaction-history";
 export { listTransactionHistory, type HistoryOptions } from "./services/transaction-history";
