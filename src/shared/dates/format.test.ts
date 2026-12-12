@@ -4,10 +4,21 @@ import {
   DATE_MESSAGES,
   formatDate,
   formatDayHeading,
+  formatMonthYear,
   INVALID_DISPLAY_FORMAT_MESSAGE,
   parseDisplayDate,
   toIsoDate,
 } from "@/shared/dates";
+
+describe("formatMonthYear", () => {
+  it.each([
+    ["2026-11-24", "Листопад 2026"],
+    ["2027-01-01", "Січень 2027"],
+    ["2026-12-31", "Грудень 2026"],
+  ])("%s → %s", (date, expected) => {
+    expect(formatMonthYear(toIsoDate(date))).toBe(expected);
+  });
+});
 
 describe("formatDate", () => {
   it.each([

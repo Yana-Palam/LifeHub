@@ -227,7 +227,7 @@ describe("loadTransactionFormAction", () => {
 
 describe("loadTransactionHistoryAction", () => {
   it("розбирає курсор і повертає сторінку сервісу", async () => {
-    const page = { items: [], dayTotals: {}, nextCursor: null };
+    const page = { items: [], dayTotals: {}, nextCursor: null, summary: null };
     mocks.listTransactionHistory.mockResolvedValue(page);
     await expect(loadTransactionHistoryAction(`2026-12-07_${ID}`)).resolves.toEqual({
       ok: true,
@@ -235,7 +235,48 @@ describe("loadTransactionHistoryAction", () => {
     });
     expect(mocks.listTransactionHistory).toHaveBeenCalledWith({
       cursor: { date: "2026-12-07", id: ID },
+      filters: {},
     });
+  });
+
+  it("передає сервісу розібрані фільтри (день 20)", async () => {
+    mocks.listTransactionHistory.mockResolvedValue({
+      items: [],
+      dayTotals: {},
+      nextCursor: null,
+      summary: null,
+    });
+    await loadTransactionHistoryAction(`2026-12-07_${ID}`, {
+      from: "2026-12-01",
+      to: "2026-12-31",
+      accountId: ID,
+      type: "expense",
+      query: " Кава ",
+    });
+    expect(mocks.listTransactionHistory).toHaveBeenCalledWith({
+      cursor: { date: "2026-12-07", id: ID },
+      filters: {
+        from: "2026-12-01",
+        to: "2026-12-31",
+        accountId: ID,
+        type: "expense",
+        query: "Кава",
+      },
+    });
+  });
+
+  it.each([
+    [null],
+    [{ type: "refund" }],
+    [{ accountId: "1" }],
+    [{ from: "2026-12-02", to: "2026-12-01" }],
+    [{ hack: 1 }],
+  ])("некоректні фільтри %j — помилка валідації, сервіс не викликається", async (filters) => {
+    await expect(loadTransactionHistoryAction(`2026-12-07_${ID}`, filters)).resolves.toMatchObject({
+      ok: false,
+      error: { code: "validation" },
+    });
+    expect(mocks.listTransactionHistory).not.toHaveBeenCalled();
   });
 
   it.each([[undefined], [""], ["2026-12-07"], [`2026-12-07_${ID}' OR 1=1`], [{ date: "x" }]])(

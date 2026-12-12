@@ -1,7 +1,7 @@
 // Історія операцій — типи й чисті правила без I/O (FIN-6, roadmap день 16; TECHNICAL_PLAN §15).
 // Порядок — від нових до старих: дата спадно, у межах дня — id спадно (uuid v7 від Prisma Client росте з часом
 // внесення). Пагінація — курсором «дата + id» останнього показаного запису, без OFFSET.
-import { isIsoDate, type IsoDate } from "@/shared/dates";
+import { formatDate, formatMonthYear, isIsoDate, monthBounds, type IsoDate } from "@/shared/dates";
 import { negate, type Kopecks } from "@/shared/money";
 
 import type { TransactionType } from "./transaction";
@@ -30,16 +30,89 @@ export interface HistoryCursor {
   id: string;
 }
 
+/**
+ * Фільтри історії (FIN-7, roadmap день 20); не задане поле — без обмеження. Стан живе в URL
+ * (`historyFiltersToSearchParams` / `parseHistorySearchParams`).
+ */
+export interface HistoryFilters {
+  /** Перша дата періоду включно. */
+  from?: IsoDate;
+  /** Остання дата періоду включно. */
+  to?: IsoDate;
+  /** Рахунок: доходи й витрати на ньому і перекази в обидва боки («звідки» або «куди»). */
+  accountId?: string;
+  /** Категорія; батьківська включає свої підкатегорії (PRODUCT §10.2). Переказів не буває. */
+  categoryId?: string;
+  type?: TransactionType;
+  /** Текст в описі — без урахування регістру й знака апострофа; обрізаний, непорожній. */
+  query?: string;
+}
+
+/** Найдовший пошуковий запит (символів). */
+export const HISTORY_QUERY_MAX_LENGTH = 100;
+
+/** Параметри URL сторінки `/finance` для кожного фільтра. */
+export const HISTORY_SEARCH_PARAMS = {
+  from: "from",
+  to: "to",
+  accountId: "account",
+  categoryId: "category",
+  type: "type",
+  query: "q",
+} as const satisfies Record<keyof HistoryFilters, string>;
+
+/** Чи задано хоч один фільтр. */
+export function hasActiveFilters(filters: HistoryFilters): boolean {
+  return Object.values(filters).some((value) => value !== undefined);
+}
+
+/** Фільтри → параметри URL у сталому порядку; порожні не пишуться. */
+export function historyFiltersToSearchParams(filters: HistoryFilters): URLSearchParams {
+  const params = new URLSearchParams();
+  for (const key of Object.keys(HISTORY_SEARCH_PARAMS) as (keyof HistoryFilters)[]) {
+    const value = filters[key];
+    if (value !== undefined && value !== "") params.set(HISTORY_SEARCH_PARAMS[key], value);
+  }
+  return params;
+}
+
+/**
+ * Підпис чипа періоду: цілий календарний місяць — «Листопад 2026», один день — «24.11.2026»,
+ * інакше «01.11.2026 – 15.11.2026», лише початок — «з 01.11.2026», лише кінець — «по …».
+ * Період не задано — `null` (увесь час).
+ */
+export function formatHistoryPeriod({
+  from,
+  to,
+}: Pick<HistoryFilters, "from" | "to">): string | null {
+  if (from && to) {
+    const month = monthBounds(from);
+    if (month.start === from && month.end === to) return formatMonthYear(from);
+    return from === to ? formatDate(from) : `${formatDate(from)} – ${formatDate(to)}`;
+  }
+  if (from) return `з ${formatDate(from)}`;
+  if (to) return `по ${formatDate(to)}`;
+  return null;
+}
+
+/** Доходи й витрати відфільтрованих операцій за весь набір (не сторінку), без переказів (BR-2). */
+export interface HistorySummary {
+  income: Kopecks;
+  expense: Kopecks;
+}
+
 /** Сторінка історії — серіалізується з Server Action, тож лише прості об'єкти. */
 export interface HistoryPage {
   items: HistoryItem[];
   /**
    * Підсумок дня для кожної дати сторінки: доходи − витрати за **весь** день (і за межами
-   * сторінки), без переказів (BR-2).
+   * сторінки) серед операцій, що пройшли фільтри, без переказів (BR-2).
    */
   dayTotals: Record<string, Kopecks>;
   /** Курсор наступної сторінки; `null` — записів більше немає. */
   nextCursor: string | null;
+  /** Підсумок усіх відфільтрованих операцій — лише на першій сторінці (без курсора), далі `null`. */
+  summary: HistorySummary | null;
 }
 
 /** Група історії: один день і його операції в порядку списку. */

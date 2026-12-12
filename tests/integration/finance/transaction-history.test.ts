@@ -105,6 +105,7 @@ describe("listTransactionHistory — пагінація", () => {
       items: [],
       dayTotals: {},
       nextCursor: null,
+      summary: { income: 0, expense: 0 },
     });
   });
 

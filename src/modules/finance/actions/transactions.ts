@@ -27,7 +27,7 @@ import {
   transferCreateSchema,
   transferUpdateSchema,
 } from "../schemas/transaction";
-import { historyCursorSchema } from "../schemas/transaction-history";
+import { historyCursorSchema, historyFiltersSchema } from "../schemas/transaction-history";
 import { getAccountBalances } from "../services/balances";
 import { listTransactionHistory } from "../services/transaction-history";
 import {
@@ -227,14 +227,19 @@ export async function loadTransactionEditAction(
 }
 
 /**
- * Наступна сторінка історії операцій (roadmap день 16) після курсора, який клієнт отримав з
- * попередньої сторінки. Некоректний курсор — `ValidationError` (сторінку треба оновити).
+ * Наступна сторінка історії операцій (roadmap дні 16, 20) після курсора, який клієнт отримав з
+ * попередньої сторінки, з тими самими фільтрами. Некоректний курсор чи фільтри —
+ * `ValidationError` (сторінку треба оновити).
  */
 export async function loadTransactionHistoryAction(
   cursor: unknown,
+  filters: unknown = {},
 ): Promise<ActionResult<HistoryPage>> {
   await requireUser();
   return runAction(() =>
-    listTransactionHistory({ cursor: parseOrThrow(historyCursorSchema, cursor) }),
+    listTransactionHistory({
+      cursor: parseOrThrow(historyCursorSchema, cursor),
+      filters: parseOrThrow(historyFiltersSchema, filters),
+    }),
   );
 }

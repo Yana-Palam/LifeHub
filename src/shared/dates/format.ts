@@ -64,6 +64,28 @@ const MONTH_GENITIVE_NAMES = [
   "грудня",
 ] as const;
 
+/** Місяці в називному відмінку («Листопад 2026»); індекс — місяць − 1. */
+const MONTH_NAMES = [
+  "Січень",
+  "Лютий",
+  "Березень",
+  "Квітень",
+  "Травень",
+  "Червень",
+  "Липень",
+  "Серпень",
+  "Вересень",
+  "Жовтень",
+  "Листопад",
+  "Грудень",
+] as const;
+
+/** Місяць і рік дати: `"2026-11-24"` → `"Листопад 2026"` (чип періоду історії, DESIGN.md §7). */
+export function formatMonthYear(date: IsoDate): string {
+  const { year, month } = isoDateParts(date);
+  return `${MONTH_NAMES[month - 1]} ${year}`;
+}
+
 /** Різниця в днях `date − today` (календарні дати без часу — арифметика в UTC). */
 function daysBetween(today: IsoDate, date: IsoDate): number {
   const toUtc = (value: IsoDate) => {

@@ -13,7 +13,9 @@ import { loadTransactionHistoryAction } from "../actions/transactions";
 import {
   appendHistoryItems,
   groupHistoryByDate,
+  hasActiveFilters,
   signedHistoryAmount,
+  type HistoryFilters,
   type HistoryItem,
   type HistoryPage,
 } from "../domain/transaction-history";
@@ -108,14 +110,18 @@ function HistoryRow({ item, onOpen }: { item: HistoryItem; onOpen: (item: Histor
 /**
  * Історія операцій (FIN-6, roadmap день 16; DESIGN.md §7): групи за днями з підсумком дня,
  * від нових до старих. Перша сторінка — з сервера; наступні довантажуються курсором, коли кінець
- * списку видно на екрані, або кнопкою «Показати ще». Після нової операції сервер перерендерює
- * сторінку (`revalidatePath`) — список починається з нової першої сторінки.
+ * списку видно на екрані, або кнопкою «Показати ще» — з тими самими фільтрами (день 20). Після нової
+ * операції чи зміни фільтрів сервер перерендерює сторінку — список починається з нової першої
+ * сторінки.
  */
 export function TransactionHistory({
   initialPage,
+  filters,
   today,
 }: {
   initialPage: HistoryPage;
+  /** Фільтри, з якими сервер віддав першу сторінку, — для наступних сторінок (день 20). */
+  filters: HistoryFilters;
   /** Сьогодні за Києвом — з сервера, щоб заголовки днів збігались під час гідрації. */
   today: IsoDate;
 }) {
@@ -153,7 +159,7 @@ export function TransactionHistory({
     const startedFor = base;
     setStatus("loading");
     try {
-      const result = await loadTransactionHistoryAction(nextCursor);
+      const result = await loadTransactionHistoryAction(nextCursor, filters);
       // Поки йшов запит, список почався спочатку: курсор старий — продовження відкидаємо,
       // інакше рядок між новою першою сторінкою й цією відповіддю зник би.
       if (baseRef.current !== startedFor) return;
@@ -170,7 +176,7 @@ export function TransactionHistory({
     } finally {
       loadingRef.current = false;
     }
-  }, [base, nextCursor]);
+  }, [base, filters, nextCursor]);
 
   // Автопідвантаження: кінець списку з'явився на екрані (із запасом 400 px).
   useEffect(() => {
@@ -205,7 +211,8 @@ export function TransactionHistory({
                   </span>
                 ) : null}
               </h2>
-              {total !== undefined ? (
+              {/* З фільтром «Перекази» підсумок дня завжди 0 (BR-2) — не показуємо. */}
+              {total !== undefined && filters.type !== "transfer" ? (
                 <span className="shrink-0 tabular-nums">
                   <span className="sr-only">Підсумок дня: </span>
                   {signed(total, true)}
@@ -259,7 +266,7 @@ export function TransactionHistory({
         </div>
       ) : (
         <p className="text-center text-[13px]/[18px] font-semibold text-muted-foreground">
-          Це всі операції
+          {hasActiveFilters(filters) ? "Це всі знайдені операції" : "Це всі операції"}
         </p>
       )}
 
