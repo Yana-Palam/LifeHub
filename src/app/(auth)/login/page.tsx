@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 
 import { getCurrentUser } from "@/shared/auth";
 import { safeRedirectPath } from "@/shared/auth/redirect-path";
+import { LogoMark } from "@/shared/ui/logo-mark";
 import { ThemeSwitcherCompact } from "@/shared/ui/theme-switcher";
 
 import { LoginForm } from "./login-form";
@@ -23,12 +24,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
 
       <main className="w-full max-w-[400px] animate-rise rounded-card bg-card p-6 text-card-foreground shadow-card md:p-8 dark:border">
         <div className="mb-8 flex items-center gap-3">
-          <span
-            aria-hidden="true"
-            className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-(image:--hero) text-lg font-extrabold text-hero-foreground"
-          >
-            L
-          </span>
+          <LogoMark className="size-11" />
           <div className="flex flex-col">
             <span className="text-xl font-extrabold">LifeHub</span>
             <span className="text-[13px]/[18px] text-muted-foreground">

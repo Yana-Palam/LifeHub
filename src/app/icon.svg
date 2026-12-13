@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- Знак LifeHub (DESIGN.md §2.6). Файл-іконка не бачить CSS-змінних застосунку, тому кольори —
+       копії токенів primary і primary-foreground; тема — системна тема браузера/ОС.
+       У XML-коментарі не можна писати два дефіси підряд. -->
+  <style>
+    .tile { fill: #047857; }
+    .glyph { stroke: #ffffff; }
+    @media (prefers-color-scheme: dark) {
+      .tile { fill: #34d399; }
+      .glyph { stroke: #04271c; }
+    }
+  </style>
+  <rect class="tile" width="32" height="32" rx="8"/>
+  <path class="glyph" d="M9.5 7.5V23H14l9-9M17.5 14H23v5.5" fill="none" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
