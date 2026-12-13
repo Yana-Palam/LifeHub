@@ -166,6 +166,8 @@ dashboard, ai ──► (читають публічні сервіси всіх
 - `services/seed-starter-categories.ts` пише в `Category` через Prisma напряму, без `repository/` (сид отримує власний `PrismaClient` і відкриває транзакцію з advisory lock).
 - `components/categories-view.tsx` і `category-form.tsx` беруть `UNEXPECTED_ERROR_MESSAGE` з `components/account-form.tsx` — спільний текст варто винести в окремий файл модуля.
 
+**Перевірка меж (день 21, після тижня 3):** нових відхилень немає. `src/shared` не імпортує модулі; `domain/` `finance` без I/O (Prisma згадано лише в коментарях); сторінки `src/app` і layout застосунку беруть з `finance` компоненти напряму (§4), сервіси й типи — з `index.ts`; компоненти `finance` не імпортують `services/` і `repository/`, лише Server Actions; усі 18 Server Actions (рахунки 5, категорії 5, транзакції 5 мутацій + 3 завантаження) починаються з `requireUser()`; грошових обчислень через `parseFloat` / `Number()` немає (AC-F9). Обидва відхилення вище — без змін, день 27.
+
 ## 4. Frontend Architecture
 
 - **Server Components за замовчуванням** для читання даних (списки, Dashboard, звіти). Дані беруться з сервісів модулів напряму на сервері.
