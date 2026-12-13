@@ -7,6 +7,7 @@
 // День 17: редагування (без зміни типу) і видалення операцій.
 // День 18: переказ між рахунками — схема (BR-14) і ідемпотентне створення.
 // День 19: зміна переказу (схема, сервіс) і дані його форми редагування.
+// День 22: підсумки місяця — доходи й витрати без переказів (Dashboard, бюджети).
 // Клієнтські компоненти імпортують схеми з "./schemas/account" напряму (без сервісів і Prisma).
 // UI модуля (components/, день 10) сторінки в src/app імпортують напряму з файлів компонентів:
 // index.ts лишається без React і Server Actions, бо його імпортують сид і integration-тести.
@@ -176,3 +177,5 @@ export {
   parseHistorySearchParams,
 } from "./schemas/transaction-history";
 export { listTransactionHistory, type HistoryOptions } from "./services/transaction-history";
+export { type MonthSummary } from "./domain/month-summary";
+export { getMonthSummary, type MonthSummaryOptions } from "./services/month-summary";
