@@ -19,6 +19,39 @@ test("без входу сторінка веде на /login, а API відпо
   expect(response.status()).toBe(401);
 });
 
+test("іконки сайту доступні без входу й підключені на сторінці входу", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/login");
+  await expect(page.locator('link[rel="icon"][type="image/svg+xml"]')).toHaveAttribute(
+    "href",
+    /^\/icon\.svg/,
+  );
+  await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute(
+    "href",
+    /^\/apple-icon\.png/,
+  );
+  // ICO — лише неявний запасний (/favicon.ico): з <link sizes="any"> Chrome міг би обрати його
+  // замість SVG і в темній вкладці показати світлий знак (DESIGN.md §2.6).
+  await expect(page.locator('link[rel="icon"][href^="/favicon.ico"]')).toHaveCount(0);
+
+  for (const [path, type] of [
+    ["/icon.svg", "image/svg+xml"],
+    ["/apple-icon.png", "image/png"],
+    ["/favicon.ico", "image/x-icon"],
+  ] as const) {
+    const response = await request.get(path, { maxRedirects: 0 });
+    expect(response.status(), path).toBe(200);
+    expect(response.headers()["content-type"], path).toContain(type);
+  }
+
+  // SVG має бути валідним XML: інакше браузер не покаже фавіконку.
+  await page.goto("/icon.svg");
+  await expect(page.locator("parsererror")).toHaveCount(0);
+  await expect(page.locator("svg > rect")).toHaveCount(1);
+});
+
 test("невірний пароль показує помилку й лишає на сторінці входу", async ({ page }) => {
   const { email } = e2eCredentials();
   await page.goto("/login");

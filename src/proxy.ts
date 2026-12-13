@@ -27,8 +27,9 @@ export default auth((request) => {
 });
 
 export const config = {
-  // Усе, крім статики й оптимізації зображень Next.js та іконки сайту. Файли з public/
-  // (manifest, іконки PWA — тиждень 16) додаються сюди явним списком, а не за розширенням,
-  // щоб захищені файлові маршрути (наприклад, документи подорожей) не обходили proxy.
-  matcher: ["/((?!_next/static|_next/image|favicon\\.ico$).*)"],
+  // Усе, крім статики й оптимізації зображень Next.js та іконок сайту (favicon.ico з public/,
+  // icon.svg і apple-icon.png з src/app — потрібні й на сторінці входу). Файли з public/ (manifest,
+  // іконки PWA — тиждень 16) додаються сюди явним списком, а не за розширенням, щоб захищені
+  // файлові маршрути (наприклад, документи подорожей) не обходили proxy. Тест — proxy.test.ts.
+  matcher: ["/((?!_next/static|_next/image|favicon\\.ico$|icon\\.svg$|apple-icon\\.png$).*)"],
 };

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { cn } from "@/shared/lib/utils";
+import { LogoMark } from "@/shared/ui/logo-mark";
 import { LogoutButton } from "@/shared/ui/logout-button";
 import { NAV_ITEMS, findActiveItem } from "@/shared/ui/nav-items";
 import { NewOperationDrawer } from "@/shared/ui/new-operation-drawer";
@@ -27,12 +28,7 @@ export function AppSidebar({ operationForm }: { operationForm?: ReactNode }) {
         aria-label="LifeHub — на головну"
         className="flex items-center gap-2.5 rounded-lg focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none lg:px-2"
       >
-        <span
-          aria-hidden="true"
-          className="mx-auto flex size-11 shrink-0 items-center justify-center rounded-lg bg-(image:--hero) text-base font-extrabold text-hero-foreground lg:mx-0 lg:size-9"
-        >
-          L
-        </span>
+        <LogoMark className="mx-auto size-11 lg:mx-0 lg:size-9" />
         <span aria-hidden="true" className="hidden text-xl font-extrabold lg:inline">
           LifeHub
         </span>

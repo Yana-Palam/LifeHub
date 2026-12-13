@@ -17,6 +17,8 @@
   --card-foreground: #0e1a16;
   --popover: #ffffff;
   --popover-foreground: #0e1a16;
+  /* --primary / --primary-foreground (обидві теми) скопійовано в src/app/icon.svg, а світлий
+     варіант — у public/favicon.ico і src/app/apple-icon.png: міняються разом (DESIGN.md §2.6). */
   --primary: #047857;
   --primary-foreground: #ffffff;
   --secondary: #e6f4ee;
