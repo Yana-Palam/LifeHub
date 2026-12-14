@@ -4,7 +4,9 @@ import {
   DATE_MESSAGES,
   formatDate,
   formatDayHeading,
+  formatMonthName,
   formatMonthYear,
+  formatWeekdayDate,
   INVALID_DISPLAY_FORMAT_MESSAGE,
   parseDisplayDate,
   toIsoDate,
@@ -17,6 +19,28 @@ describe("formatMonthYear", () => {
     ["2026-12-31", "Грудень 2026"],
   ])("%s → %s", (date, expected) => {
     expect(formatMonthYear(toIsoDate(date))).toBe(expected);
+  });
+});
+
+describe("formatMonthName", () => {
+  it.each([
+    ["2026-11-24", "листопад"],
+    ["2027-01-01", "січень"],
+    ["2026-12-31", "грудень"],
+  ])("%s → %s", (date, expected) => {
+    expect(formatMonthName(toIsoDate(date))).toBe(expected);
+  });
+});
+
+describe("formatWeekdayDate", () => {
+  it.each([
+    ["2026-11-24", "Вівторок, 24 листопада"],
+    ["2026-12-13", "Неділя, 13 грудня"],
+    ["2026-11-20", "Пʼятниця, 20 листопада"],
+    ["2027-01-01", "Пʼятниця, 1 січня"],
+    ["2028-02-29", "Вівторок, 29 лютого"],
+  ])("%s → %s", (date, expected) => {
+    expect(formatWeekdayDate(toIsoDate(date))).toBe(expected);
   });
 });
 
