@@ -86,6 +86,25 @@ export function formatMonthYear(date: IsoDate): string {
   return `${MONTH_NAMES[month - 1]} ${year}`;
 }
 
+/** Назва місяця з малої літери: `"2026-11-24"` → `"листопад"` (підписи «Доходи · листопад», Dashboard). */
+export function formatMonthName(date: IsoDate): string {
+  return MONTH_NAMES[isoDateParts(date).month - 1].toLowerCase();
+}
+
+/** День тижня, число й місяць: `"2026-11-24"` → `"Вівторок, 24 листопада"` (шапка Dashboard). */
+export function formatWeekdayDate(date: IsoDate): string {
+  const { month, day } = isoDateParts(date);
+  return `${weekdayName(date)}, ${day} ${MONTH_GENITIVE_NAMES[month - 1]}`;
+}
+
+/** Назва дня тижня дати (календарна дата без часу — у UTC). */
+function weekdayName(date: IsoDate): string {
+  const { year, month, day } = isoDateParts(date);
+  const weekday = new Date(0);
+  weekday.setUTCFullYear(year, month - 1, day);
+  return WEEKDAY_NAMES[weekday.getUTCDay()];
+}
+
 /** Різниця в днях `date − today` (календарні дати без часу — арифметика в UTC). */
 function daysBetween(today: IsoDate, date: IsoDate): number {
   const toUtc = (value: IsoDate) => {
@@ -110,11 +129,7 @@ export function formatDayHeading(date: IsoDate, today: IsoDate): string {
   if (offset === 0) prefix = "Сьогодні";
   else if (offset === -1) prefix = "Вчора";
   else if (offset === 1) prefix = "Завтра";
-  else {
-    const weekday = new Date(0);
-    weekday.setUTCFullYear(year, month - 1, day);
-    prefix = WEEKDAY_NAMES[weekday.getUTCDay()];
-  }
+  else prefix = weekdayName(date);
   const sameYear = isoDateParts(today).year === year;
   return `${prefix}, ${day} ${MONTH_GENITIVE_NAMES[month - 1]}${sameYear ? "" : ` ${year}`}`;
 }

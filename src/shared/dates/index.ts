@@ -20,7 +20,9 @@ export { addDays, isWithinRange, monthBounds, weekBounds, type DateRange } from 
 export {
   formatDate,
   formatDayHeading,
+  formatMonthName,
   formatMonthYear,
+  formatWeekdayDate,
   INVALID_DISPLAY_FORMAT_MESSAGE,
   parseDisplayDate,
 } from "./format";

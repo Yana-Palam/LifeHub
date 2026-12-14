@@ -1,7 +1,7 @@
 "use server";
 
 // Server Actions рахунків (TECHNICAL_PLAN §5, roadmap день 10): сесія → Zod → сервіс →
-// `ActionResult`, після успіху — `revalidatePath` сторінки рахунків. Клієнтські компоненти
+// `ActionResult`, після успіху — `revalidatePath` сторінки рахунків і Dashboard. Клієнтські компоненти
 // імпортують цей файл напряму (не через index.ts), щоб у бандл не потрапили Prisma й сервіси.
 // Аргументи приходять від клієнта — їм не довіряємо: ввід розбирає схема, id перевіряє сервіс.
 import { revalidatePath } from "next/cache";
@@ -18,9 +18,14 @@ import {
   updateAccount,
 } from "../services/accounts";
 
-/** Шлях сторінки рахунків — оновлюється після кожної зміни. Файл "use server" експортує лише
- * асинхронні функції, тому константа не експортується. */
-const ACCOUNTS_PATH = "/finance/accounts";
+/** Сторінки, що показують рахунки, — оновлюються після кожної зміни: сторінка рахунків і
+ * Dashboard (загальний баланс, день 23). Файл "use server" експортує лише асинхронні функції,
+ * тому константа не експортується. */
+const AFFECTED_PATHS = ["/finance/accounts", "/"] as const;
+
+function revalidateAccounts(): void {
+  for (const path of AFFECTED_PATHS) revalidatePath(path);
+}
 
 /** Що бачить клієнт після дії: лише те, що потрібно для повідомлення. */
 export type AccountActionData = { id: string; name: string };
@@ -45,7 +50,7 @@ export async function createAccountAction(
   const result = await runAction(async () =>
     toData(await createAccount(parseOrThrow(accountInputSchema, values))),
   );
-  if (result.ok) revalidatePath(ACCOUNTS_PATH);
+  if (result.ok) revalidateAccounts();
   return result;
 }
 
@@ -57,7 +62,7 @@ export async function updateAccountAction(
   const result = await runAction(async () =>
     toData(await updateAccount(asId(id), parseOrThrow(accountInputSchema, values))),
   );
-  if (result.ok) revalidatePath(ACCOUNTS_PATH);
+  if (result.ok) revalidateAccounts();
   return result;
 }
 
@@ -65,7 +70,7 @@ export async function updateAccountAction(
 export async function archiveAccountAction(id: unknown): Promise<ActionResult<AccountActionData>> {
   await requireUser();
   const result = await runAction(async () => toData(await archiveAccount(asId(id))));
-  if (result.ok) revalidatePath(ACCOUNTS_PATH);
+  if (result.ok) revalidateAccounts();
   return result;
 }
 
@@ -73,7 +78,7 @@ export async function archiveAccountAction(id: unknown): Promise<ActionResult<Ac
 export async function restoreAccountAction(id: unknown): Promise<ActionResult<AccountActionData>> {
   await requireUser();
   const result = await runAction(async () => toData(await restoreAccount(asId(id))));
-  if (result.ok) revalidatePath(ACCOUNTS_PATH);
+  if (result.ok) revalidateAccounts();
   return result;
 }
 
@@ -85,6 +90,6 @@ export async function deleteAccountAction(id: unknown): Promise<ActionResult<{ i
     await deleteAccount(accountId);
     return { id: accountId };
   });
-  if (result.ok) revalidatePath(ACCOUNTS_PATH);
+  if (result.ok) revalidateAccounts();
   return result;
 }

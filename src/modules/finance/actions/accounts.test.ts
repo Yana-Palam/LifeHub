@@ -93,7 +93,10 @@ describe("createAccountAction", () => {
       openingBalance: -123450,
       openingDate: "2026-12-01",
     });
-    expect(mocks.revalidatePath).toHaveBeenCalledWith("/finance/accounts");
+    expect(mocks.revalidatePath.mock.calls.map(([path]) => path)).toEqual([
+      "/finance/accounts",
+      "/",
+    ]);
   });
 
   it("некоректний ввід — помилки полів, сервіс і revalidatePath не викликаються", async () => {
@@ -152,7 +155,10 @@ describe("дії з id", () => {
       ID,
       expect.objectContaining({ name: "Картка" }),
     );
-    expect(mocks.revalidatePath).toHaveBeenCalledTimes(1);
+    expect(mocks.revalidatePath.mock.calls.map(([path]) => path)).toEqual([
+      "/finance/accounts",
+      "/",
+    ]);
   });
 
   it("id не рядок — сервіс отримує порожній рядок і відповідає «не знайдено»", async () => {
@@ -176,7 +182,12 @@ describe("дії з id", () => {
       ok: true,
       data: { id: ID, name: "Картка" },
     });
-    expect(mocks.revalidatePath).toHaveBeenCalledTimes(2);
+    expect(mocks.revalidatePath.mock.calls.map(([path]) => path)).toEqual([
+      "/finance/accounts",
+      "/",
+      "/finance/accounts",
+      "/",
+    ]);
   });
 
   it("restore з конфліктом назви — повідомлення без revalidatePath", async () => {
@@ -202,6 +213,9 @@ describe("дії з id", () => {
 
     mocks.deleteAccount.mockResolvedValueOnce(undefined);
     await expect(deleteAccountAction(ID)).resolves.toEqual({ ok: true, data: { id: ID } });
-    expect(mocks.revalidatePath).toHaveBeenCalledWith("/finance/accounts");
+    expect(mocks.revalidatePath.mock.calls.map(([path]) => path)).toEqual([
+      "/finance/accounts",
+      "/",
+    ]);
   });
 });
