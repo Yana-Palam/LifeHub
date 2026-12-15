@@ -8,3 +8,17 @@ export {
   type FinanceOverview,
 } from "./domain/finance-overview";
 export { getFinanceOverview, type FinanceOverviewOptions } from "./services/finance-overview";
+// День 24: витрати за категоріями поточного місяця (кільце + топ-4 + «Інше»).
+export {
+  formatSlicePercent,
+  OTHER_COLOR_INDEX,
+  TOP_CATEGORY_COUNT,
+  toCategorySpendingWidget,
+  wholePercents,
+  type CategorySpendingSlice,
+  type CategorySpendingWidget,
+} from "./domain/category-spending";
+export {
+  getCategorySpendingWidget,
+  type CategorySpendingOptions,
+} from "./services/category-spending";
