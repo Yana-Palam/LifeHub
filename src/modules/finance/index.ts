@@ -8,6 +8,7 @@
 // День 18: переказ між рахунками — схема (BR-14) і ідемпотентне створення.
 // День 19: зміна переказу (схема, сервіс) і дані його форми редагування.
 // День 22: підсумки місяця — доходи й витрати без переказів (Dashboard, бюджети).
+// День 24: витрати за категоріями місяця (підкатегорії згорнуто) і кольори категорій.
 // Клієнтські компоненти імпортують схеми з "./schemas/account" напряму (без сервісів і Prisma).
 // UI модуля (components/, день 10) сторінки в src/app імпортують напряму з файлів компонентів:
 // index.ts лишається без React і Server Actions, бо його імпортують сид і integration-тести.
@@ -179,3 +180,19 @@ export {
 export { listTransactionHistory, type HistoryOptions } from "./services/transaction-history";
 export { type MonthSummary } from "./domain/month-summary";
 export { getMonthSummary, type MonthSummaryOptions } from "./services/month-summary";
+export {
+  rollUpCategorySpending,
+  type CategoryAmount,
+  type CategorySpending,
+  type MonthCategorySpending,
+  type SpendingCategory,
+} from "./domain/category-spending";
+export {
+  assignCategoryColors,
+  CATEGORY_COLOR_COUNT,
+  categoryColorIndex,
+} from "./domain/category-color";
+export {
+  getMonthCategorySpending,
+  type MonthCategorySpendingOptions,
+} from "./services/category-spending";

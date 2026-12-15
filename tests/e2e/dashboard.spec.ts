@@ -187,3 +187,122 @@ test("dashboard: баланс і підсумки місяця після опе
   // Після прибирання Dashboard повертається до початкових показників.
   expect(await readDashboard(page)).toEqual(before);
 });
+
+test("dashboard: витрата в підкатегорії показується під батьківською категорією (день 24)", async ({
+  page,
+}, testInfo) => {
+  const project = testInfo.project.name;
+  const account = `Кільце ${project}`;
+  const parent = `Кільце-батько ${project}`;
+  const child = `Кільце-під ${project}`;
+  // Велика сума — категорія гарантовано в топ-4, навіть якщо в базі є чужі витрати місяця.
+  const big = 9_000_000_00;
+
+  await page.goto("/finance/accounts");
+  const accountDialog = await openDialog(
+    page,
+    page.getByRole("button", { name: "Додати рахунок" }).first(),
+    "Новий рахунок",
+  );
+  await accountDialog.getByLabel("Назва").fill(account);
+  await accountDialog.getByLabel("Початковий баланс").fill("0");
+  await accountDialog.getByRole("button", { name: "Додати рахунок" }).click();
+  await expect(page.getByText(`Рахунок «${account}» створено`)).toBeVisible();
+  await createCategory(page, parent, "Витрата");
+  // Шторка першої категорії має закритися, інакше на телефоні відкриється друга поверх неї.
+  await expect(page.getByRole("dialog", { name: "Нова категорія" })).toBeHidden();
+  const childDialog = await openDialog(
+    page,
+    page.getByRole("button", { name: "Додати категорію" }).first(),
+    "Нова категорія",
+  );
+  await childDialog.getByLabel("Назва").fill(child);
+  await childDialog.getByLabel("Батьківська категорія").selectOption({ label: parent });
+  await childDialog.getByRole("button", { name: "Додати категорію" }).click();
+  await expect(page.getByText(`Категорію «${child}» створено`)).toBeVisible();
+
+  await page.goto("/");
+  const card = page.getByRole("region", { name: "Витрати за категоріями" });
+  await expect(card).toBeVisible();
+
+  // Витрата в підкатегорії через «+ Операція» на Dashboard.
+  const sheet = await openDialog(
+    page,
+    page.getByRole("button", { name: "Операція", exact: true }),
+    "Нова операція",
+  );
+  await sheet.getByLabel("Сума").fill("9000000");
+  await sheet.getByRole("button", { name: parent, exact: true }).click();
+  await sheet
+    .getByRole("group", { name: `Підкатегорії «${parent}»` })
+    .getByRole("button", { name: child, exact: true })
+    .click();
+  await sheet.getByRole("button", { name: account, exact: true }).click();
+  await sheet.getByRole("button", { name: "Зберегти витрату" }).click();
+  await expect(page.getByText(amount("Витрату 9 000 000,00 ₴ збережено"))).toBeVisible();
+  await expect(sheet).toBeHidden();
+
+  // У легенді — батьківська категорія з усією сумою; рядка підкатегорії немає.
+  const legend = card.getByRole("list");
+  const row = legend.getByRole("link", { name: new RegExp(`^${parent}`) });
+  await expect(row).toContainText(formatUah(big as Kopecks));
+  await expect(row).toContainText(/\d+\s%/);
+  await expect(card.getByText(child)).toHaveCount(0);
+  const rows = await legend.getByRole("listitem").count();
+  expect(rows).toBeGreaterThanOrEqual(1);
+  expect(rows).toBeLessThanOrEqual(5);
+  // Назва для читачів екрана — частини через кому, а не злиті блоки.
+  await expect(row).toHaveAccessibleName(new RegExp(`^${parent}\\s*,\\s*\\d+\\s%\\s*,`));
+
+  // Кільце Recharts гідратується без розбіжностей із серверним HTML.
+  const hydrationErrors: string[] = [];
+  page.on("console", (message) => {
+    if (/hydrat/i.test(message.text())) hydrationErrors.push(message.text());
+  });
+  await page.reload();
+  await expect(card.locator("path.recharts-sector").first()).toBeVisible();
+  expect(hydrationErrors).toEqual([]);
+
+  // Рядок веде в історію витрат місяця з фільтром батьківської категорії (з підкатегоріями).
+  await row.click();
+  await expect(page).toHaveURL(
+    /\/finance\?.*type=expense.*category=|\/finance\?.*category=.*type=expense/,
+  );
+  const summary = page.getByRole("region", { name: "Підсумок за фільтрами" });
+  await expect(summary).toContainText(`−${formatUah(big as Kopecks)}`);
+
+  // Прибрати за собою: операцію, рахунок, підкатегорію, категорію.
+  const edit = await openDialog(
+    page,
+    page.getByRole("button", { name: new RegExp(`^Витрата .*${account}`) }),
+    "Редагування операції",
+  );
+  await edit.getByRole("button", { name: "Видалити", exact: true }).click();
+  await page
+    .getByRole("alertdialog", { name: amount("Видалити витрату 9 000 000,00 ₴[?]") })
+    .getByRole("button", { name: "Видалити", exact: true })
+    .click();
+  await expect(edit).toBeHidden();
+
+  await page.goto("/finance/accounts");
+  await page.getByRole("button", { name: new RegExp(`^${account},`) }).click();
+  await page
+    .getByRole("dialog", { name: "Рахунок" })
+    .getByRole("button", { name: "Видалити" })
+    .click();
+  const deleteAccount = page.getByRole("alertdialog", { name: `Видалити рахунок «${account}»?` });
+  await deleteAccount.getByRole("button", { name: "Видалити" }).click();
+  await expect(deleteAccount).toBeHidden();
+
+  await page.goto("/finance/categories");
+  for (const name of [child, parent]) {
+    await page.getByRole("button", { name: new RegExp(`^${name}[,.]`) }).click();
+    await page
+      .getByRole("dialog", { name: "Категорія" })
+      .getByRole("button", { name: "Видалити" })
+      .click();
+    const deleteCategory = page.getByRole("alertdialog", { name: `Видалити категорію «${name}»?` });
+    await deleteCategory.getByRole("button", { name: "Видалити" }).click();
+    await expect(deleteCategory).toBeHidden();
+  }
+});

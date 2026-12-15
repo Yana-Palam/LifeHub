@@ -1,5 +1,8 @@
 // Колір категорії (DESIGN.md §2.4, без «інше»): закріплений за id батьківської категорії, а не за
-// позицією, — однаковий у формі операції (день 15) і в історії (день 16).
+// позицією, — однаковий у формі операції (день 15) і в історії (день 16). Номер кольору — у
+// `domain/category-color` (спільний з діаграмами Dashboard, день 24).
+import { categoryColorIndex } from "../domain/category-color";
+
 const CATEGORY_COLOR_CLASSES = [
   { dot: "bg-chart-1", soft: "bg-chart-1/15 text-chart-1" },
   { dot: "bg-chart-2", soft: "bg-chart-2/15 text-chart-2" },
@@ -9,20 +12,12 @@ const CATEGORY_COLOR_CLASSES = [
   { dot: "bg-chart-6", soft: "bg-chart-6/15 text-chart-6" },
 ] as const;
 
-function colorIndex(id: string): number {
-  let hash = 0;
-  for (let index = 0; index < id.length; index += 1) {
-    hash = (hash * 31 + id.charCodeAt(index)) % 1_000_003;
-  }
-  return hash % CATEGORY_COLOR_CLASSES.length;
-}
-
 /** Клас кольорової крапки категорії (чип форми операції). */
 export function categoryDotClass(id: string): string {
-  return CATEGORY_COLOR_CLASSES[colorIndex(id)].dot;
+  return CATEGORY_COLOR_CLASSES[categoryColorIndex(id)].dot;
 }
 
 /** Класи кружка категорії в списку: фон ~15 % кольору й текст цього кольору (DESIGN.md §4). */
 export function categoryAvatarClass(id: string): string {
-  return CATEGORY_COLOR_CLASSES[colorIndex(id)].soft;
+  return CATEGORY_COLOR_CLASSES[categoryColorIndex(id)].soft;
 }
