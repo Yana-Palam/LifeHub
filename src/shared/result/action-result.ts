@@ -6,6 +6,7 @@ import {
   type DomainErrorCode,
   type FieldErrors,
 } from "./errors";
+import { redactErrorDetails } from "./redact";
 
 export interface ActionError {
   code: DomainErrorCode;
@@ -28,10 +29,10 @@ export function fail(error: ActionError): ActionResult<never> {
 /**
  * Перетворює доменну помилку на невдалий `ActionResult`. Будь-яку іншу помилку (збій БД,
  * баг, `redirect()` із guard) прокидає далі: її обробляє Next.js / error boundary
- * (TECHNICAL_PLAN §10) — технічні деталі не потрапляють у форму.
+ * (TECHNICAL_PLAN §10) — технічні деталі не потрапляють у форму, а значення рядків БД — у журнал.
  */
 export function toActionResult(error: unknown): ActionResult<never> {
-  if (!isDomainError(error)) throw error;
+  if (!isDomainError(error)) throw redactErrorDetails(error);
   const result: ActionError = { code: error.code, message: error.message };
   if (error.fieldErrors) result.fieldErrors = error.fieldErrors;
   if (error.rule) result.rule = error.rule;

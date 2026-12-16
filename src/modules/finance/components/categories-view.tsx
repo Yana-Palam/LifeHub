@@ -7,7 +7,8 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { cn } from "@/shared/lib/utils";
-import type { ActionResult } from "@/shared/result";
+import { describeActionFailure, type ActionFailure, type ActionResult } from "@/shared/result";
+import { toastActionFailure } from "@/shared/ui/action-failure-toast";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,6 +21,7 @@ import {
 } from "@/shared/ui/alert-dialog";
 import { Button } from "@/shared/ui/button";
 import { EmptyState } from "@/shared/ui/empty-state";
+import { FormErrorMessage, toFormError } from "@/shared/ui/form-error-message";
 import { PageHeader } from "@/shared/ui/page-header";
 import { ResponsiveSheet } from "@/shared/ui/responsive-sheet";
 
@@ -37,7 +39,6 @@ import {
   type CategoryKind,
   type CategoryOption,
 } from "../domain/category";
-import { UNEXPECTED_ERROR_MESSAGE } from "./account-form";
 import { CategoryCreateForm, CategoryRenameForm } from "./category-form";
 import { FinanceTabs } from "./finance-tabs";
 
@@ -75,6 +76,8 @@ export function CategoriesView({
   const [sheetOpen, setSheetOpen] = useState(false);
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [pending, startTransition] = useTransition();
+  /** Збій дії з відкритої панелі чи діалогу — показуємо в ній: toast під модальним вікном недоступний. */
+  const [failure, setFailure] = useState<ActionFailure | null>(null);
   const router = useRouter();
 
   const byId = new Map(categories.map((category) => [category.id, category]));
@@ -92,23 +95,27 @@ export function CategoriesView({
     setSheetOpen(true);
   };
   const openEdit = (category: Category) => {
+    setFailure(null);
     setSheet({ mode: "edit", category });
     setSheetOpen(true);
   };
   const closeSheet = () => setSheetOpen(false);
 
-  /** Дія без форми: toast з результатом, помилка — toast з поясненням. */
+  /** Дія без форми: toast з результатом, помилка — пояснення в панелі або toast. */
   const run = (
     action: () => Promise<ActionResult<unknown>>,
     successMessage: string,
     onSuccess?: () => void,
   ) => {
+    setFailure(null);
     startTransition(async () => {
       let result: ActionResult<unknown>;
       try {
         result = await action();
-      } catch {
-        toast.error(UNEXPECTED_ERROR_MESSAGE);
+      } catch (error) {
+        const described = describeActionFailure(error);
+        if (confirm || sheetOpen) setFailure(described);
+        else toastActionFailure(described);
         return;
       }
       if (result.ok) {
@@ -116,6 +123,8 @@ export function CategoriesView({
         onSuccess?.();
       } else {
         toast.error(result.error.message);
+        // Стан на сервері інший, ніж у списку (зокрема після втраченої відповіді) — оновлюємо.
+        router.refresh();
       }
       setConfirm(null);
     });
@@ -321,6 +330,7 @@ export function CategoriesView({
                 Підкатегорія
               </Button>
             ) : null}
+            {confirm ? null : <FormErrorMessage error={toFormError(failure)} />}
             <div className="grid grid-cols-2 gap-2">
               {editing.archivedAt ? (
                 <Button
@@ -363,7 +373,9 @@ export function CategoriesView({
       <AlertDialog
         open={confirm !== null}
         onOpenChange={(open) => {
-          if (!open && !pending) setConfirm(null);
+          if (open || pending) return;
+          setConfirm(null);
+          setFailure(null);
         }}
       >
         <AlertDialogContent>
@@ -384,6 +396,7 @@ export function CategoriesView({
                     : "Категорію буде видалено назавжди. Це не можна скасувати. Категорію з підкатегоріями чи операціями видалити не можна — лише архівувати."}
                 </AlertDialogDescription>
               </AlertDialogHeader>
+              <FormErrorMessage error={toFormError(failure)} />
               <AlertDialogFooter>
                 <AlertDialogCancel disabled={pending}>Скасувати</AlertDialogCancel>
                 <AlertDialogAction

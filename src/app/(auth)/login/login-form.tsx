@@ -3,13 +3,31 @@
 import { useActionState } from "react";
 
 import { loginAction, type LoginState } from "@/shared/auth/actions";
+import { ACTION_FAILURE_MESSAGES, describeActionFailure, withRetryMessage } from "@/shared/result";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 
+const LOGIN_FAILURE_MESSAGES = withRetryMessage(
+  ACTION_FAILURE_MESSAGES,
+  "Не вдалося увійти. Спробуйте ще раз.",
+);
+
+/** Збій мережі чи сервера не прибирає форму (error boundary): повідомлення, email лишається. */
+async function submitLogin(previous: LoginState, formData: FormData): Promise<LoginState> {
+  try {
+    return await loginAction(previous, formData);
+  } catch (error) {
+    const failure = describeActionFailure(error, LOGIN_FAILURE_MESSAGES);
+    if (!failure) throw error; // редірект після успішного входу — обробляє Next.js
+    const email = formData.get("email");
+    return { error: failure.message, email: typeof email === "string" ? email : "" };
+  }
+}
+
 /** Форма входу (DESIGN.md §7 «Вхід»): email, пароль, одна primary-кнопка; помилка над кнопкою. */
 export function LoginForm({ from }: { from: string }) {
-  const [state, formAction, pending] = useActionState<LoginState, FormData>(loginAction, undefined);
+  const [state, formAction, pending] = useActionState<LoginState, FormData>(submitLogin, undefined);
   const hasError = Boolean(state?.error);
 
   return (

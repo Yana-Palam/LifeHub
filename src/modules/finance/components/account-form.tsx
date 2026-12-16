@@ -1,13 +1,19 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useRouter } from "next/navigation";
 import { Controller, useForm, type FieldPath } from "react-hook-form";
 
-import { cn } from "@/shared/lib/utils";
 import { DATE_MESSAGES, todayInKyiv } from "@/shared/dates";
 import { kopecksToMoneyInput } from "@/shared/money";
-import { FORM_ERROR_KEY, type ActionResult } from "@/shared/result";
+import {
+  describeActionFailure,
+  FORM_ERROR_KEY,
+  FORM_FAILURE_MESSAGES,
+  type ActionResult,
+} from "@/shared/result";
 import { Button } from "@/shared/ui/button";
+import { FormErrorMessage } from "@/shared/ui/form-error-message";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { MoneyInput } from "@/shared/ui/money-input";
@@ -20,9 +26,6 @@ import {
 } from "../actions/accounts";
 import { ACCOUNT_KIND_LABELS, ACCOUNT_KINDS, type Account } from "../domain/account";
 import { accountInputSchema, type AccountFormValues, type AccountInput } from "../schemas/account";
-
-/** Збій сервера чи мережі: дані форми лишаються, можна повторити (TECHNICAL_PLAN §10). */
-export const UNEXPECTED_ERROR_MESSAGE = "Не вдалося зберегти, дані не змінено. Спробуйте ще раз.";
 
 const FIELDS = ["name", "kind", "openingBalance", "openingDate"] as const;
 type FieldName = (typeof FIELDS)[number];
@@ -56,6 +59,7 @@ export function AccountForm({
   account?: Account;
   onSaved: (data: AccountActionData) => void;
 }) {
+  const router = useRouter();
   const form = useForm<AccountFormValues, unknown, AccountInput>({
     resolver: zodResolver(accountInputSchema),
     defaultValues: defaultValues(account),
@@ -85,14 +89,18 @@ export function AccountForm({
       result = account
         ? await updateAccountAction(account.id, values)
         : await createAccountAction(values);
-    } catch {
-      setError("root", { message: UNEXPECTED_ERROR_MESSAGE });
+    } catch (error) {
+      // Введене лишається у формі, можна повторити (TECHNICAL_PLAN §10).
+      const failure = describeActionFailure(error, FORM_FAILURE_MESSAGES);
+      if (failure) setError("root", { type: failure.kind, message: failure.message });
       return;
     }
     if (result.ok) {
       onSaved(result.data);
       return;
     }
+    // Список міг застаріти (зокрема після втраченої відповіді); сервер щойно відповів — оновлюємо.
+    if (result.error.code !== "validation") router.refresh();
     const { fieldErrors, message } = result.error;
     let shownOnField = false;
     for (const [key, messages] of Object.entries(fieldErrors ?? {})) {
@@ -210,15 +218,7 @@ export function AccountForm({
         <FieldError name="openingDate" message={fieldError("openingDate")} />
       </div>
 
-      <p
-        role="alert"
-        className={cn(
-          "text-[13px]/[18px] font-semibold text-destructive",
-          !errors.root?.message && "sr-only",
-        )}
-      >
-        {errors.root?.message}
-      </p>
+      <FormErrorMessage error={errors.root} />
 
       <Button
         type="submit"

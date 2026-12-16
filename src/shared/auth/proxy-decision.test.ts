@@ -31,6 +31,16 @@ describe("decideProxy — без сесії", () => {
     expect(guest("/api")).toEqual({ type: "unauthorized" });
   });
 
+  it("Server Action — 401 для форми, а не редірект на сторінку входу", () => {
+    const action = (pathname: string, signedIn: boolean) =>
+      decideProxy({ pathname, search: "", signedIn, serverAction: true });
+    expect(action("/", false)).toEqual({ type: "session-required" });
+    expect(action("/finance", false)).toEqual({ type: "session-required" });
+    // Вхід — теж Server Action: без сесії він має працювати.
+    expect(action("/login", false)).toEqual({ type: "next" });
+    expect(action("/finance", true)).toEqual({ type: "next" });
+  });
+
   it("схожі на виключення шляхи не пропускаються", () => {
     expect(guest("/login-help")).toMatchObject({ type: "redirect" });
     expect(guest("/api/authx")).toEqual({ type: "unauthorized" });

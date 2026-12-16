@@ -9,8 +9,9 @@ import { todayInKyiv } from "@/shared/dates";
 import { newRequestId } from "@/shared/lib/request-id";
 import { cn } from "@/shared/lib/utils";
 import { kopecksToMoneyInput } from "@/shared/money";
-import { FORM_ERROR_KEY, type ActionResult } from "@/shared/result";
+import { describeActionFailure, FORM_ERROR_KEY, type ActionResult } from "@/shared/result";
 import { Button } from "@/shared/ui/button";
+import { FormErrorMessage } from "@/shared/ui/form-error-message";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { MoneyInput } from "@/shared/ui/money-input";
@@ -37,8 +38,8 @@ import {
 import { OperationTypeToggle, type OperationDraft } from "./operation-type-toggle";
 import {
   ArchivedChip,
-  TRANSACTION_RETRY_MESSAGE,
-  TRANSACTION_UPDATE_RETRY_MESSAGE,
+  TRANSACTION_CREATE_FAILURE_MESSAGES,
+  TRANSACTION_UPDATE_FAILURE_MESSAGES,
 } from "./transaction-form";
 
 const FIELDS = ["amount", "date", "accountId", "toAccountId", "description"] as const;
@@ -150,10 +151,12 @@ export function TransferForm({
       result = edit
         ? await updateTransferAction(edit.transaction.id, values)
         : await createTransferAction(values);
-    } catch {
-      setError("root", {
-        message: edit ? TRANSACTION_UPDATE_RETRY_MESSAGE : TRANSACTION_RETRY_MESSAGE,
-      });
+    } catch (error) {
+      const failure = describeActionFailure(
+        error,
+        edit ? TRANSACTION_UPDATE_FAILURE_MESSAGES : TRANSACTION_CREATE_FAILURE_MESSAGES,
+      );
+      if (failure) setError("root", { type: failure.kind, message: failure.message });
       return;
     }
     if (result.ok) {
@@ -358,15 +361,7 @@ export function TransferForm({
         </div>
       </div>
 
-      <p
-        role="alert"
-        className={cn(
-          "text-[13px]/[18px] font-semibold text-destructive",
-          !errors.root?.message && "sr-only",
-        )}
-      >
-        {errors.root?.message}
-      </p>
+      <FormErrorMessage error={errors.root} />
 
       <Button
         type="submit"

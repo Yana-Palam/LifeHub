@@ -5,7 +5,14 @@ import { toast } from "sonner";
 
 import { newRequestId } from "@/shared/lib/request-id";
 import { formatUah, type Kopecks } from "@/shared/money";
+import {
+  ACTION_FAILURE_MESSAGES,
+  describeActionFailure,
+  withRetryMessage,
+  type ActionFailure,
+} from "@/shared/result";
 import { Button } from "@/shared/ui/button";
+import { FailureText } from "@/shared/ui/form-error-message";
 import { useOperationSheet } from "@/shared/ui/new-operation-drawer";
 
 import { loadTransactionFormAction } from "../actions/transactions";
@@ -16,10 +23,11 @@ import { TransferForm } from "./transfer-form";
 
 type LoadState =
   | { status: "loading" }
-  | { status: "error" }
+  | { status: "error"; failure: ActionFailure }
   | { status: "ready"; options: TransactionFormOptions };
 
 const LOAD_ERROR_MESSAGE = "Не вдалося завантажити рахунки й категорії.";
+const LOAD_FAILURE_MESSAGES = withRetryMessage(ACTION_FAILURE_MESSAGES, LOAD_ERROR_MESSAGE);
 
 /** Знахідний відмінок для повідомлення «Витрату … збережено». */
 const SAVED_LABELS: Readonly<Record<IncomeExpenseType, string>> = {
@@ -68,10 +76,15 @@ export function NewTransactionPanel() {
     loadTransactionFormAction().then(
       (result) => {
         if (cancelled) return;
-        setState(result.ok ? { status: "ready", options: result.data } : { status: "error" });
+        setState(
+          result.ok
+            ? { status: "ready", options: result.data }
+            : { status: "error", failure: { kind: "server", message: LOAD_ERROR_MESSAGE } },
+        );
       },
-      () => {
-        if (!cancelled) setState({ status: "error" });
+      (error: unknown) => {
+        const failure = describeActionFailure(error, LOAD_FAILURE_MESSAGES);
+        if (!cancelled && failure) setState({ status: "error", failure });
       },
     );
     return () => {
@@ -100,7 +113,7 @@ export function NewTransactionPanel() {
     return (
       <div className="flex flex-col items-center gap-3 py-6 text-center">
         <p role="alert" className="font-semibold text-destructive">
-          {LOAD_ERROR_MESSAGE}
+          <FailureText {...state.failure} />
         </p>
         <Button
           type="button"

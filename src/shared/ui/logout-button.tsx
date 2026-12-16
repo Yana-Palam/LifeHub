@@ -1,10 +1,13 @@
 "use client";
 
 import { LogOut } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useFormStatus } from "react-dom";
 
 import { logoutAction } from "@/shared/auth/actions";
 import { cn } from "@/shared/lib/utils";
+import { ACTION_FAILURE_MESSAGES, describeActionFailure, withRetryMessage } from "@/shared/result";
+import { toastActionFailure } from "@/shared/ui/action-failure-toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/shared/ui/tooltip";
 
 type Variant = "sidebar" | "row";
@@ -50,10 +53,30 @@ function SubmitButton({ variant }: { variant: Variant }) {
   );
 }
 
+const LOGOUT_FAILURE_MESSAGES = withRetryMessage(
+  ACTION_FAILURE_MESSAGES,
+  "Не вдалося вийти. Спробуйте ще раз.",
+);
+
 /** «Вийти»: унизу бічної панелі (`sidebar`) і рядком у «Ще → Налаштування» (`row`), DESIGN.md §5. */
 export function LogoutButton({ variant, className }: { variant: Variant; className?: string }) {
+  const router = useRouter();
+
+  /** Збій виходу — toast, а не error boundary: кнопка стоїть в оболонці, і зник би весь екран. */
+  const submitLogout = async () => {
+    try {
+      await logoutAction();
+    } catch (error) {
+      const failure = describeActionFailure(error, LOGOUT_FAILURE_MESSAGES);
+      if (!failure) throw error; // редірект на /login — обробляє Next.js
+      // Сесії вже немає — користувач, по суті, вийшов.
+      if (failure.kind === "session") router.push("/login");
+      else toastActionFailure(failure);
+    }
+  };
+
   return (
-    <form action={logoutAction} className={cn(className)}>
+    <form action={submitLogout} className={cn(className)}>
       <SubmitButton variant={variant} />
     </form>
   );

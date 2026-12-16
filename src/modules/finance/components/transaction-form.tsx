@@ -9,8 +9,15 @@ import { newRequestId } from "@/shared/lib/request-id";
 import { cn } from "@/shared/lib/utils";
 import { todayInKyiv } from "@/shared/dates";
 import { kopecksToMoneyInput } from "@/shared/money";
-import { FORM_ERROR_KEY, type ActionResult } from "@/shared/result";
+import {
+  describeActionFailure,
+  FORM_ERROR_KEY,
+  FORM_FAILURE_MESSAGES,
+  withRetryMessage,
+  type ActionResult,
+} from "@/shared/result";
 import { Button } from "@/shared/ui/button";
+import { FormErrorMessage } from "@/shared/ui/form-error-message";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { MoneyInput } from "@/shared/ui/money-input";
@@ -46,12 +53,16 @@ function isField(key: string): key is FieldName {
  * Збій мережі чи сервера: операцію могло бути збережено, але відповіді немає. Підказуємо повторити
  * в цій самій формі — той самий `clientRequestId` не створить дубль (нове відкриття — новий ключ).
  */
-export const TRANSACTION_RETRY_MESSAGE =
-  "Не вдалося отримати відповідь сервера. Натисніть «Зберегти» ще раз — операцію не буде задубльовано.";
+export const TRANSACTION_CREATE_FAILURE_MESSAGES = withRetryMessage(
+  FORM_FAILURE_MESSAGES,
+  "Не вдалося отримати відповідь сервера. Натисніть «Зберегти» ще раз — операцію не буде задубльовано.",
+);
 
 /** Збій мережі під час зміни: повторне збереження тих самих значень безпечне. */
-export const TRANSACTION_UPDATE_RETRY_MESSAGE =
-  "Не вдалося отримати відповідь сервера. Натисніть «Зберегти зміни» ще раз.";
+export const TRANSACTION_UPDATE_FAILURE_MESSAGES = withRetryMessage(
+  FORM_FAILURE_MESSAGES,
+  "Не вдалося отримати відповідь сервера. Натисніть «Зберегти зміни» ще раз.",
+);
 
 /** Що потрібно формі в режимі редагування (день 17): операція й поточні архівні елементи. */
 export type TransactionFormEdit = Pick<
@@ -180,11 +191,13 @@ export function TransactionForm({
       result = edit
         ? await updateTransactionAction(edit.transaction.id, values)
         : await createTransactionAction(values);
-    } catch {
+    } catch (error) {
       // Ключ лишається тим самим: якщо операцію все ж збережено, повтор її не задублює.
-      setError("root", {
-        message: edit ? TRANSACTION_UPDATE_RETRY_MESSAGE : TRANSACTION_RETRY_MESSAGE,
-      });
+      const failure = describeActionFailure(
+        error,
+        edit ? TRANSACTION_UPDATE_FAILURE_MESSAGES : TRANSACTION_CREATE_FAILURE_MESSAGES,
+      );
+      if (failure) setError("root", { type: failure.kind, message: failure.message });
       return;
     }
     if (result.ok) {
@@ -494,15 +507,7 @@ export function TransactionForm({
         </div>
       </div>
 
-      <p
-        role="alert"
-        className={cn(
-          "text-[13px]/[18px] font-semibold text-destructive",
-          !errors.root?.message && "sr-only",
-        )}
-      >
-        {errors.root?.message}
-      </p>
+      <FormErrorMessage error={errors.root} />
 
       <Button
         type="submit"

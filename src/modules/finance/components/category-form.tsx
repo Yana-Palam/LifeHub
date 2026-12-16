@@ -1,6 +1,7 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { useRouter } from "next/navigation";
 import {
   Controller,
   useForm,
@@ -10,9 +11,14 @@ import {
   type UseFormSetError,
 } from "react-hook-form";
 
-import { cn } from "@/shared/lib/utils";
-import { FORM_ERROR_KEY, type ActionResult } from "@/shared/result";
+import {
+  describeActionFailure,
+  FORM_ERROR_KEY,
+  FORM_FAILURE_MESSAGES,
+  type ActionResult,
+} from "@/shared/result";
 import { Button } from "@/shared/ui/button";
+import { FormErrorMessage } from "@/shared/ui/form-error-message";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { ToggleGroup, ToggleGroupItem } from "@/shared/ui/toggle-group";
@@ -37,7 +43,6 @@ import {
   type CategoryRenameFormValues,
   type CategoryRenameInput,
 } from "../schemas/category";
-import { UNEXPECTED_ERROR_MESSAGE } from "./account-form";
 import { CategorySelect } from "./category-select";
 
 /**
@@ -85,6 +90,7 @@ export function CategoryCreateForm({
   /** `kind` — тип створеної категорії (екран перемикає вкладку, якщо він інший). */
   onSaved: (data: CategoryActionData, kind: CategoryKind) => void;
 }) {
+  const router = useRouter();
   const form = useForm<CategoryCreateFormValues, unknown, CategoryCreateInput>({
     resolver: zodResolver(categoryCreateSchema),
     defaultValues: { name: "", kind: defaultKind, parentId: defaultParentId ?? "" },
@@ -107,12 +113,18 @@ export function CategoryCreateForm({
     try {
       // Серверу — сирі значення полів: він розбирає їх тією ж схемою сам.
       result = await createCategoryAction(values);
-    } catch {
-      setError("root", { message: UNEXPECTED_ERROR_MESSAGE });
+    } catch (error) {
+      // Введене лишається у формі, можна повторити (TECHNICAL_PLAN §10).
+      const failure = describeActionFailure(error, FORM_FAILURE_MESSAGES);
+      if (failure) setError("root", { type: failure.kind, message: failure.message });
       return;
     }
     if (result.ok) onSaved(result.data, values.kind);
-    else applyActionError(result.error, CREATE_FIELDS, setError);
+    else {
+      // Список міг застаріти (зокрема після втраченої відповіді); сервер щойно відповів — оновлюємо.
+      if (result.error.code !== "validation") router.refresh();
+      applyActionError(result.error, CREATE_FIELDS, setError);
+    }
   });
 
   const fieldError = (name: CreateField) => errors[name]?.message;
@@ -192,7 +204,7 @@ export function CategoryCreateForm({
         <FieldError id="category-parentId-error" message={fieldError("parentId")} />
       </div>
 
-      <FormError message={errors.root?.message} />
+      <FormErrorMessage error={errors.root} />
 
       <Button
         type="submit"
@@ -215,6 +227,7 @@ export function CategoryRenameForm({
   category: Category;
   onSaved: (data: CategoryActionData) => void;
 }) {
+  const router = useRouter();
   const {
     register,
     handleSubmit,
@@ -231,12 +244,18 @@ export function CategoryRenameForm({
     let result: ActionResult<CategoryActionData>;
     try {
       result = await renameCategoryAction(category.id, getValues());
-    } catch {
-      setError("root", { message: UNEXPECTED_ERROR_MESSAGE });
+    } catch (error) {
+      // Введене лишається у формі, можна повторити (TECHNICAL_PLAN §10).
+      const failure = describeActionFailure(error, FORM_FAILURE_MESSAGES);
+      if (failure) setError("root", { type: failure.kind, message: failure.message });
       return;
     }
     if (result.ok) onSaved(result.data);
-    else applyActionError(result.error, RENAME_FIELDS, setError);
+    else {
+      // Список міг застаріти (зокрема після втраченої відповіді); сервер щойно відповів — оновлюємо.
+      if (result.error.code !== "validation") router.refresh();
+      applyActionError(result.error, RENAME_FIELDS, setError);
+    }
   });
 
   const nameError = errors.name?.message;
@@ -255,7 +274,7 @@ export function CategoryRenameForm({
         <FieldError id="category-rename-error" message={nameError} />
       </div>
 
-      <FormError message={errors.root?.message} />
+      <FormErrorMessage error={errors.root} />
 
       <Button
         type="submit"
@@ -272,17 +291,6 @@ function FieldError({ id, message }: { id: string; message?: string }) {
   if (!message) return null;
   return (
     <p id={id} className="text-[13px]/[18px] font-semibold text-destructive">
-      {message}
-    </p>
-  );
-}
-
-function FormError({ message }: { message?: string }) {
-  return (
-    <p
-      role="alert"
-      className={cn("text-[13px]/[18px] font-semibold text-destructive", !message && "sr-only")}
-    >
       {message}
     </p>
   );
