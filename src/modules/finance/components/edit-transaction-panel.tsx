@@ -7,7 +7,14 @@ import { toast } from "sonner";
 
 import { formatDate } from "@/shared/dates";
 import { formatUah, type Kopecks } from "@/shared/money";
-import type { ActionResult } from "@/shared/result";
+import {
+  ACTION_FAILURE_MESSAGES,
+  describeActionFailure,
+  withRetryMessage,
+  type ActionFailure,
+  type ActionFailureMessages,
+  type ActionResult,
+} from "@/shared/result";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -19,6 +26,7 @@ import {
   AlertDialogTitle,
 } from "@/shared/ui/alert-dialog";
 import { Button } from "@/shared/ui/button";
+import { FailureText, FormErrorMessage, toFormError } from "@/shared/ui/form-error-message";
 
 import {
   deleteTransactionAction,
@@ -39,13 +47,19 @@ import { TransferForm } from "./transfer-form";
 type LoadState =
   | { status: "loading" }
   /** Збій мережі чи сервера — можна спробувати ще раз. */
-  | { status: "error" }
+  | { status: "error"; failure: ActionFailure }
   /** Операції немає або її не можна редагувати — повідомлення сервера, без повтору. */
   | { status: "unavailable"; message: string }
   | { status: "ready"; data: TransactionEditData };
 
 const LOAD_ERROR_MESSAGE = "Не вдалося завантажити операцію.";
-const DELETE_ERROR_MESSAGE = "Не вдалося видалити операцію, дані не змінено. Спробуйте ще раз.";
+const LOAD_FAILURE_MESSAGES = withRetryMessage(ACTION_FAILURE_MESSAGES, LOAD_ERROR_MESSAGE);
+const DELETE_FAILURE_MESSAGES: ActionFailureMessages = {
+  ...ACTION_FAILURE_MESSAGES,
+  server: "Не вдалося видалити операцію, дані не змінено. Спробуйте ще раз.",
+  // Повтор безпечний: якщо операцію вже видалено, буде «Операцію вже видалено».
+  no_response: "Не вдалося отримати відповідь сервера. Натисніть «Видалити» ще раз.",
+};
 
 /** Знахідний відмінок для повідомлень і діалогу: «Видалити витрату …?», «Переказ … видалено». */
 const ACCUSATIVE: Readonly<Record<TransactionType, { lower: string; upper: string }>> = {
@@ -112,6 +126,8 @@ export function EditTransactionPanel({
   const [attempt, setAttempt] = useState(0);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleting, startDelete] = useTransition();
+  /** Збій видалення — у діалозі підтвердження: toast під модальним вікном недоступний. */
+  const [deleteFailure, setDeleteFailure] = useState<ActionFailure | null>(null);
   /** Форма зберігає зміни — «Видалити» вимкнено, щоб збереження й видалення не перетнулись. */
   const [saving, setSaving] = useState(false);
   const router = useRouter();
@@ -126,10 +142,13 @@ export function EditTransactionPanel({
           setState({ status: "unavailable", message: result.error.message });
           // Операцію видалено деінде: оновлюємо історію, щоб зниклий рядок не лишався в списку.
           if (result.error.code === "not_found") router.refresh();
-        } else setState({ status: "error" });
+        } else {
+          setState({ status: "error", failure: { kind: "server", message: LOAD_ERROR_MESSAGE } });
+        }
       },
-      () => {
-        if (!cancelled) setState({ status: "error" });
+      (error: unknown) => {
+        const failure = describeActionFailure(error, LOAD_FAILURE_MESSAGES);
+        if (!cancelled && failure) setState({ status: "error", failure });
       },
     );
     return () => {
@@ -158,7 +177,7 @@ export function EditTransactionPanel({
     return (
       <div className="flex flex-col items-center gap-3 py-6 text-center">
         <p role="alert" className="font-semibold text-destructive">
-          {state.status === "error" ? LOAD_ERROR_MESSAGE : state.message}
+          {state.status === "error" ? <FailureText {...state.failure} /> : state.message}
         </p>
         {state.status === "error" ? (
           <Button
@@ -192,12 +211,13 @@ export function EditTransactionPanel({
   const typeLabel = ACCUSATIVE[transaction.type];
 
   const confirmDelete = () => {
+    setDeleteFailure(null);
     startDelete(async () => {
       let result: ActionResult<TransactionDeleteData>;
       try {
         result = await deleteTransactionAction(transaction.id);
-      } catch {
-        toast.error(DELETE_ERROR_MESSAGE);
+      } catch (error) {
+        setDeleteFailure(describeActionFailure(error, DELETE_FAILURE_MESSAGES));
         return;
       }
       setConfirmOpen(false);
@@ -270,7 +290,9 @@ export function EditTransactionPanel({
       <AlertDialog
         open={confirmOpen}
         onOpenChange={(open) => {
-          if (!deleting) setConfirmOpen(open);
+          if (deleting) return;
+          setConfirmOpen(open);
+          setDeleteFailure(null);
         }}
       >
         <AlertDialogContent>
@@ -283,6 +305,7 @@ export function EditTransactionPanel({
               операцію не можна.
             </AlertDialogDescription>
           </AlertDialogHeader>
+          <FormErrorMessage error={toFormError(deleteFailure)} />
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleting}>Скасувати</AlertDialogCancel>
             <AlertDialogAction

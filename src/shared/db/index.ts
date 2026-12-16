@@ -25,6 +25,9 @@ function createPrismaClient(): PrismaClient {
   // enableChannelBinding: node-postgres ігнорує `channel_binding=require` у рядку підключення.
   return new PrismaClient({
     adapter: new PrismaPg({ connectionString, enableChannelBinding: true }),
+    // Короткі повідомлення помилок у журналі за будь-якого NODE_ENV (§10); решту значень прибирає
+    // `redactErrorDetails` у shared/result.
+    errorFormat: "minimal",
   });
 }
 

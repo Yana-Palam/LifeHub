@@ -173,9 +173,9 @@
 - День 22: `getMonthSummary` — є `sumIncomeExpense(filters)` у `repository/transaction-history-repository.ts` (SQL `groupBy` без переказів) і `monthBounds(date)` у `shared/dates`; підсумок місяця — та сама агрегація з `from`/`to` межами місяця, без дублювання умов. Тести меж: 31-ше vs 1-ше (дата — `DATE` без часу, A4).
 - День 23: `/` — заглушка `SectionPlaceholder`. Загальний баланс — сума балансів неархівних рахунків (DSH-1, PRODUCT §10.2) — `listAccountsWithBalances()` без `includeArchived` (архівні вже не входять; сторінка рахунків передає `includeArchived: true`); «+ Операція» на Dashboard — `NewOperationDrawer` з `NewTransactionPanel` у слоті, як на `/finance` (`src/app/(app)/finance/page.tsx`), а не друга форма; `useOperationSheet()` лише закриває панель зсередини.
 - День 24: Recharts ще не встановлено (стек TECHNICAL_PLAN §1) — додати на цьому дні; підсумовування підкатегорій у батьківську — як фільтр категорії дня 20 (`category.parentId`). Q16: звіт показує батька підкатегорії.
-- День 25: `error.tsx` / `global-error.tsx` ще немає; toast (`sonner`) і мапінг помилок форм (`ActionResult`) уже є — повторно не робити.
+- День 25: зроблено — екрани помилок і 404, тексти збоїв дій, 401 для дій без сесії (TECHNICAL_PLAN §8, §10).
 - День 26: e2e-сценарій фінансів створює власні рахунки й категорії з назвою проєкту і прибирає їх наприкінці (спільна база desktop/mobile, див. ризики).
-- День 27: перед ним — рішення користувачки щодо Q15 (окрема невелика задача). Чистка `finance`: два відхилення з TECHNICAL_PLAN §3.3 (зокрема `UNEXPECTED_ERROR_MESSAGE` з `account-form.tsx`).
+- День 27: перед ним — рішення користувачки щодо Q15 (окрема невелика задача). Чистка `finance`: відхилення з TECHNICAL_PLAN §3.3 (`seed-starter-categories.ts`; друге прибрано на дні 25).
 
 ### Тиждень 4 — Dashboard v1 і стабілізація фінансів
 

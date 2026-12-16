@@ -9,6 +9,15 @@ export {
   type ActionResult,
 } from "./action-result";
 export {
+  ACTION_FAILURE_MESSAGES,
+  describeActionFailure,
+  FORM_FAILURE_MESSAGES,
+  withRetryMessage,
+  type ActionFailure,
+  type ActionFailureKind,
+  type ActionFailureMessages,
+} from "./action-failure";
+export {
   BusinessRuleError,
   ConflictError,
   DomainError,

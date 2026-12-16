@@ -1,17 +1,10 @@
 import type { Metadata, Viewport } from "next";
-import { Manrope } from "next/font/google";
 
 import { ThemeProvider } from "@/shared/ui/theme-provider";
 import { TooltipProvider } from "@/shared/ui/tooltip";
 
+import { manrope } from "./fonts";
 import "./globals.css";
-
-// Шрифт за DESIGN.md §3: Manrope, кирилиця, ваги 400–800 (змінний шрифт).
-const manrope = Manrope({
-  subsets: ["latin", "cyrillic"],
-  variable: "--font-manrope",
-  display: "swap",
-});
 
 export const metadata: Metadata = {
   title: { default: "LifeHub", template: "%s · LifeHub" },

@@ -3,6 +3,7 @@ import NextAuth, { CredentialsSignin } from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 
 import { db } from "@/shared/db";
+import { redactErrorDetails } from "@/shared/result/redact";
 
 import { authConfig } from "./config";
 import { verifyCredentials } from "./credentials";
@@ -40,7 +41,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         console.warn(`[auth] невдала спроба входу (${error.code})`);
         return;
       }
-      console.error(error);
+      console.error(redactErrorDetails(error));
     },
   },
 });

@@ -6,7 +6,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { formatDate, formatDayHeading, type IsoDate } from "@/shared/dates";
 import { cn } from "@/shared/lib/utils";
 import { formatUah, type Kopecks } from "@/shared/money";
+import {
+  ACTION_FAILURE_MESSAGES,
+  describeActionFailure,
+  withRetryMessage,
+  type ActionFailure,
+} from "@/shared/result";
 import { Button } from "@/shared/ui/button";
+import { FailureText } from "@/shared/ui/form-error-message";
 import { ResponsiveSheet } from "@/shared/ui/responsive-sheet";
 
 import { loadTransactionHistoryAction } from "../actions/transactions";
@@ -23,6 +30,7 @@ import { categoryAvatarClass } from "./category-color";
 import { EditTransactionPanel } from "./edit-transaction-panel";
 
 const LOAD_ERROR_MESSAGE = "Не вдалося завантажити операції.";
+const LOAD_FAILURE_MESSAGES = withRetryMessage(ACTION_FAILURE_MESSAGES, LOAD_ERROR_MESSAGE);
 
 /** Сума зі знаком для показу: `+1 234,56 ₴`, `−350,00 ₴`; нуль і переказ — без знака. */
 function signed(value: Kopecks, withPlus: boolean): string {
@@ -130,6 +138,8 @@ export function TransactionHistory({
   const [dayTotals, setDayTotals] = useState(initialPage.dayTotals);
   const [nextCursor, setNextCursor] = useState(initialPage.nextCursor);
   const [status, setStatus] = useState<"idle" | "loading" | "error">("idle");
+  /** Чому не завантажилась наступна сторінка (при `status === "error"`). */
+  const [failure, setFailure] = useState<ActionFailure | null>(null);
   const loadingRef = useRef(false);
   const sentinelRef = useRef<HTMLDivElement>(null);
   /** Поточна перша сторінка — щоб відкинути відповідь, що прийшла вже після скидання списку. */
@@ -164,6 +174,7 @@ export function TransactionHistory({
       // інакше рядок між новою першою сторінкою й цією відповіддю зник би.
       if (baseRef.current !== startedFor) return;
       if (!result.ok) {
+        setFailure({ kind: "server", message: LOAD_ERROR_MESSAGE });
         setStatus("error");
         return;
       }
@@ -171,8 +182,10 @@ export function TransactionHistory({
       setDayTotals((current) => ({ ...current, ...result.data.dayTotals }));
       setNextCursor(result.data.nextCursor);
       setStatus("idle");
-    } catch {
-      if (baseRef.current === startedFor) setStatus("error");
+    } catch (error) {
+      if (baseRef.current !== startedFor) return;
+      setFailure(describeActionFailure(error, LOAD_FAILURE_MESSAGES));
+      setStatus("error");
     } finally {
       loadingRef.current = false;
     }
@@ -243,7 +256,7 @@ export function TransactionHistory({
             role="status"
             className="text-[13px]/[18px] font-semibold text-destructive empty:hidden"
           >
-            {status === "error" ? LOAD_ERROR_MESSAGE : null}
+            {status === "error" && failure ? <FailureText {...failure} /> : null}
           </p>
           <Button
             type="button"

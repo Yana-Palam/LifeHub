@@ -1,12 +1,14 @@
 "use client";
 
 import { Archive, ArchiveRestore, ChevronDown, Plus, Trash2, Wallet } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { toast } from "sonner";
 
 import { cn } from "@/shared/lib/utils";
 import { formatUah } from "@/shared/money";
-import type { ActionResult } from "@/shared/result";
+import { describeActionFailure, type ActionFailure, type ActionResult } from "@/shared/result";
+import { toastActionFailure } from "@/shared/ui/action-failure-toast";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -19,6 +21,7 @@ import {
 } from "@/shared/ui/alert-dialog";
 import { Button } from "@/shared/ui/button";
 import { EmptyState } from "@/shared/ui/empty-state";
+import { FormErrorMessage, toFormError } from "@/shared/ui/form-error-message";
 import { PageHeader } from "@/shared/ui/page-header";
 import { ResponsiveSheet } from "@/shared/ui/responsive-sheet";
 
@@ -28,7 +31,7 @@ import {
   restoreAccountAction,
 } from "../actions/accounts";
 import { ACCOUNT_KIND_LABELS, type Account, type AccountWithBalance } from "../domain/account";
-import { AccountForm, UNEXPECTED_ERROR_MESSAGE } from "./account-form";
+import { AccountForm } from "./account-form";
 import { AccountKindIcon } from "./account-kind-icon";
 import { FinanceTabs } from "./finance-tabs";
 
@@ -46,6 +49,9 @@ export function AccountsView({ accounts }: { accounts: readonly AccountWithBalan
   const [sheetOpen, setSheetOpen] = useState(false);
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [pending, startTransition] = useTransition();
+  /** Збій дії з відкритої панелі чи діалогу — показуємо в ній: toast під модальним вікном недоступний. */
+  const [failure, setFailure] = useState<ActionFailure | null>(null);
+  const router = useRouter();
 
   const active = accounts.filter((account) => account.archivedAt === null);
   const archived = accounts.filter((account) => account.archivedAt !== null);
@@ -55,23 +61,27 @@ export function AccountsView({ accounts }: { accounts: readonly AccountWithBalan
     setSheetOpen(true);
   };
   const openEdit = (account: Account) => {
+    setFailure(null);
     setSheet({ mode: "edit", account });
     setSheetOpen(true);
   };
   const closeSheet = () => setSheetOpen(false);
 
-  /** Дія над рахунком без форми: toast з результатом, помилка — toast з поясненням. */
+  /** Дія над рахунком без форми: toast з результатом, помилка — пояснення в панелі або toast. */
   const run = (
     action: () => Promise<ActionResult<unknown>>,
     successMessage: string,
     onSuccess?: () => void,
   ) => {
+    setFailure(null);
     startTransition(async () => {
       let result: ActionResult<unknown>;
       try {
         result = await action();
-      } catch {
-        toast.error(UNEXPECTED_ERROR_MESSAGE);
+      } catch (error) {
+        const described = describeActionFailure(error);
+        if (confirm || sheetOpen) setFailure(described);
+        else toastActionFailure(described);
         return;
       }
       if (result.ok) {
@@ -79,6 +89,8 @@ export function AccountsView({ accounts }: { accounts: readonly AccountWithBalan
         onSuccess?.();
       } else {
         toast.error(result.error.message);
+        // Стан на сервері інший, ніж у списку (зокрема після втраченої відповіді) — оновлюємо.
+        router.refresh();
       }
       setConfirm(null);
     });
@@ -210,41 +222,44 @@ export function AccountsView({ accounts }: { accounts: readonly AccountWithBalan
               }}
             />
             {editing ? (
-              <div className="grid grid-cols-2 gap-2">
-                {editing.archivedAt ? (
+              <>
+                {confirm ? null : <FormErrorMessage error={toFormError(failure)} />}
+                <div className="grid grid-cols-2 gap-2">
+                  {editing.archivedAt ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={pending}
+                      onClick={() => restore(editing)}
+                      className="pressable font-bold"
+                    >
+                      <ArchiveRestore className="size-4" aria-hidden="true" />
+                      Відновити
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={pending}
+                      onClick={() => setConfirm({ kind: "archive", account: editing })}
+                      className="pressable font-bold"
+                    >
+                      <Archive className="size-4" aria-hidden="true" />
+                      Архівувати
+                    </Button>
+                  )}
                   <Button
                     type="button"
-                    variant="secondary"
+                    variant="ghost"
                     disabled={pending}
-                    onClick={() => restore(editing)}
-                    className="pressable font-bold"
+                    onClick={() => setConfirm({ kind: "delete", account: editing })}
+                    className="pressable font-bold text-destructive hover:bg-expense-soft hover:text-destructive"
                   >
-                    <ArchiveRestore className="size-4" aria-hidden="true" />
-                    Відновити
+                    <Trash2 className="size-4" aria-hidden="true" />
+                    Видалити
                   </Button>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={pending}
-                    onClick={() => setConfirm({ kind: "archive", account: editing })}
-                    className="pressable font-bold"
-                  >
-                    <Archive className="size-4" aria-hidden="true" />
-                    Архівувати
-                  </Button>
-                )}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  disabled={pending}
-                  onClick={() => setConfirm({ kind: "delete", account: editing })}
-                  className="pressable font-bold text-destructive hover:bg-expense-soft hover:text-destructive"
-                >
-                  <Trash2 className="size-4" aria-hidden="true" />
-                  Видалити
-                </Button>
-              </div>
+                </div>
+              </>
             ) : null}
           </div>
         ) : null}
@@ -253,7 +268,9 @@ export function AccountsView({ accounts }: { accounts: readonly AccountWithBalan
       <AlertDialog
         open={confirm !== null}
         onOpenChange={(open) => {
-          if (!open && !pending) setConfirm(null);
+          if (open || pending) return;
+          setConfirm(null);
+          setFailure(null);
         }}
       >
         <AlertDialogContent>
@@ -270,6 +287,7 @@ export function AccountsView({ accounts }: { accounts: readonly AccountWithBalan
                     : "Рахунок буде видалено назавжди. Це не можна скасувати. Рахунок з операціями видалити не можна — лише архівувати."}
                 </AlertDialogDescription>
               </AlertDialogHeader>
+              <FormErrorMessage error={toFormError(failure)} />
               <AlertDialogFooter>
                 <AlertDialogCancel disabled={pending}>Скасувати</AlertDialogCancel>
                 <AlertDialogAction
