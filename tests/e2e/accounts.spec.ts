@@ -93,6 +93,9 @@ test("рахунок: створити з початковим балансом 
   await editDialog.getByRole("radio", { name: "Накопичувальний" }).click();
   await editDialog.getByLabel("Початковий баланс").fill("500");
   await editDialog.getByRole("button", { name: "Зберегти зміни" }).click();
+  // Курсор не лишаємо на місці кнопки: на 375 px там з'являється toast, і поки над ним курсор,
+  // Sonner не закриває його — рядок нижче лишається перекритим (день 26, як у categories.spec).
+  await page.mouse.move(0, 0);
   await expect(page.getByText(`Зміни в «${renamed}» збережено`)).toBeVisible();
   await expect(editDialog).toBeHidden();
   const activeList = page.getByRole("region", { name: /^Рахунки/ });

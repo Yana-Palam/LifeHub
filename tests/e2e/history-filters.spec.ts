@@ -103,11 +103,15 @@ test("фільтри історії: пошук, тип, рахунок — у U
   await picker.getByRole("button", { name: "Доходи" }).click();
   await expect(page).toHaveURL(/[?&]type=income/);
   await expect(row).toHaveCount(0);
+  // Шторка має закритися: інакше openDialog побачить ще видиму попередню (анімація vaul на
+  // телефоні) і клікне по кнопці панелі, що зникає (день 26).
+  await expect(picker).toBeHidden();
   picker = await openDialog(page, chip(page, "Тип"), "Тип операції");
   await picker.getByRole("button", { name: "Перекази" }).click();
   await expect(page).toHaveURL(/[?&]type=transfer/);
   await expect(row).toBeVisible();
   await expect(chip(page, "Категорія")).toBeDisabled();
+  await expect(picker).toBeHidden();
 
   // Рахунок «куди» знаходить переказ (перекази в обидва боки); фільтри поєднуються.
   picker = await openDialog(page, chip(page, "Рахунок"), "Рахунок");

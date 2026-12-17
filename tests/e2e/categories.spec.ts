@@ -89,6 +89,9 @@ test("категорія: створити підкатегорію → пере
   await expect(editChild.getByLabel("Назва")).toHaveValue(child);
   await editChild.getByLabel("Назва").fill(renamed);
   await editChild.getByRole("button", { name: "Зберегти зміни" }).click();
+  // Курсор Playwright лишається на місці кнопки, а на 375 px toast з'являється саме там: Sonner
+  // зупиняє таймер, поки над toast курсор, і той не зникає, перекриваючи рядок (день 26).
+  await page.mouse.move(0, 0);
   await expect(page.getByText(`Зміни в «${renamed}» збережено`)).toBeVisible();
   const renamedRow = subList.getByRole("button", { name: rowName(renamed) });
   await expect(renamedRow).toBeVisible();
