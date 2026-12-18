@@ -30,6 +30,15 @@ describe("categoryCreateSchema", () => {
     );
   });
 
+  it.each(["Здоровʼя", "Здоров'я", "Здоров’я"])(
+    "апостроф у назві «%s» → канонічний ʼ (PRODUCT Q15)",
+    (name) => {
+      expect(categoryCreateSchema.parse({ name, kind: "expense", parentId: "" }).name).toBe(
+        "Здоровʼя",
+      );
+    },
+  );
+
   it("підкатегорія: UUID батька (обрізаний)", () => {
     expect(
       categoryCreateSchema.parse({ name: "Таксі", kind: "expense", parentId: ` ${PARENT_ID} ` }),
@@ -82,6 +91,10 @@ describe("categoryRenameSchema", () => {
   it("порожня назва — помилка", () => {
     const parsed = categoryRenameSchema.safeParse({ name: " " });
     expect(parsed.success).toBe(false);
+  });
+
+  it("апостроф приводиться до ʼ (PRODUCT Q15)", () => {
+    expect(categoryRenameSchema.parse({ name: " Здоров'я " })).toEqual({ name: "Здоровʼя" });
   });
 });
 

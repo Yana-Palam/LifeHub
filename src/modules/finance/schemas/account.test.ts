@@ -50,6 +50,13 @@ describe("accountInputSchema", () => {
         name: [ACCOUNT_MESSAGES.nameTooLong],
       });
     });
+
+    it.each(["Обʼєднаний", "Об'єднаний", "Об’єднаний"])(
+      "апостроф «%s» → канонічний ʼ (PRODUCT Q15)",
+      (name) => {
+        expect(accountInputSchema.parse({ ...VALID, name }).name).toBe("Обʼєднаний");
+      },
+    );
   });
 
   describe("тип", () => {

@@ -1,6 +1,6 @@
 // Доступ до таблиці Category (TECHNICAL_PLAN §6): тонкі функції над Prisma з явним `select`.
 // Кожна приймає `client` — `db` або `tx` сервісу.
-import { db, type DbClient } from "@/shared/db";
+import { db, type DbClient, type Tx } from "@/shared/db";
 
 import type { Category, CategoryKind } from "../domain/category";
 
@@ -132,6 +132,64 @@ export async function categoryHasChildren(id: string, client: DbClient = db): Pr
 
 export async function deleteCategoryRow(id: string, client: DbClient = db): Promise<void> {
   await client.category.delete({ where: { id }, select: { id: true } });
+}
+
+/** Ключ advisory-lock сиду стартових категорій: два одночасні запуски виконуються по черзі. */
+const STARTER_SEED_LOCK_KEY = "lifehub:seed:starter-categories";
+
+/**
+ * Advisory-lock сиду стартових категорій до кінця транзакції (`pg_advisory_xact_lock`).
+ * Лише `tx`: поза транзакцією блокування знімається одразу.
+ */
+export async function lockStarterCategorySeed(client: Tx): Promise<void> {
+  await client.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${STARTER_SEED_LOCK_KEY}))`;
+}
+
+/** Кількість категорій у таблиці — зокрема архівних. */
+export async function countCategories(client: DbClient = db): Promise<number> {
+  return client.category.count();
+}
+
+/** Нова категорія верхнього рівня для пакетної вставки. */
+export interface TopLevelCategoryData {
+  name: string;
+  kind: CategoryKind;
+  sortOrder: number;
+}
+
+/** Вставлена категорія верхнього рівня (з `RETURNING`). */
+export interface InsertedTopLevelCategory {
+  id: string;
+  name: string;
+  kind: CategoryKind;
+}
+
+/** Пакетна вставка категорій верхнього рівня одним INSERT … RETURNING. */
+export async function insertTopLevelCategories(
+  data: readonly TopLevelCategoryData[],
+  client: DbClient = db,
+): Promise<InsertedTopLevelCategory[]> {
+  return client.category.createManyAndReturn({
+    data: [...data],
+    select: { id: true, name: true, kind: true },
+  });
+}
+
+/** Нова підкатегорія для пакетної вставки. */
+export interface SubcategoryData {
+  name: string;
+  kind: CategoryKind;
+  sortOrder: number;
+  parentId: string;
+}
+
+/** Пакетна вставка підкатегорій одним INSERT; повертає кількість вставлених рядків. */
+export async function insertSubcategories(
+  data: readonly SubcategoryData[],
+  client: DbClient = db,
+): Promise<number> {
+  const { count } = await client.category.createMany({ data: [...data] });
+  return count;
 }
 
 /**

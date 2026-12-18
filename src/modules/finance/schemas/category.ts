@@ -2,6 +2,8 @@
 // Без серверних залежностей: можна імпортувати в клієнтському компоненті форми.
 import { z } from "zod";
 
+import { normalizeApostrophes } from "@/shared/lib/apostrophe";
+
 import { CATEGORY_KINDS, CATEGORY_NAME_MAX_LENGTH } from "../domain/category";
 
 export const CATEGORY_MESSAGES = {
@@ -12,12 +14,16 @@ export const CATEGORY_MESSAGES = {
   invalidParent: "Оберіть батьківську категорію",
 } as const;
 
-/** Назва: пробільні символи по краях (зокрема нерозривні) обрізаються; 1–100 символів. */
+/**
+ * Назва: пробільні символи по краях (зокрема нерозривні) обрізаються; 1–100 символів; апострофи
+ * `'` і `’` приводяться до `ʼ` (PRODUCT Q15), тож «Здоров'я» і «Здоровʼя» — та сама назва.
+ */
 export const categoryNameSchema = z
   .string({ error: CATEGORY_MESSAGES.nameRequired })
   .trim()
   .min(1, CATEGORY_MESSAGES.nameRequired)
-  .max(CATEGORY_NAME_MAX_LENGTH, CATEGORY_MESSAGES.nameTooLong);
+  .max(CATEGORY_NAME_MAX_LENGTH, CATEGORY_MESSAGES.nameTooLong)
+  .transform(normalizeApostrophes);
 
 export const categoryKindSchema = z.enum(CATEGORY_KINDS, {
   error: CATEGORY_MESSAGES.kindRequired,

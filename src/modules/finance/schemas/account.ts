@@ -4,6 +4,7 @@
 import { z } from "zod";
 
 import { parseIsoDate, type IsoDate } from "@/shared/dates";
+import { normalizeApostrophes } from "@/shared/lib/apostrophe";
 import { parseUah, type Kopecks } from "@/shared/money";
 
 import { ACCOUNT_KINDS, ACCOUNT_NAME_MAX_LENGTH } from "../domain/account";
@@ -15,12 +16,16 @@ export const ACCOUNT_MESSAGES = {
   invalidId: "Рахунок не знайдено",
 } as const;
 
-/** Назва: пробільні символи по краях (зокрема нерозривні) обрізаються; 1–100 символів. */
+/**
+ * Назва: пробільні символи по краях (зокрема нерозривні) обрізаються; 1–100 символів; апострофи
+ * `'` і `’` приводяться до `ʼ` (PRODUCT Q15), тож «Здоров'я» і «Здоровʼя» — та сама назва.
+ */
 export const accountNameSchema = z
   .string({ error: ACCOUNT_MESSAGES.nameRequired })
   .trim()
   .min(1, ACCOUNT_MESSAGES.nameRequired)
-  .max(ACCOUNT_NAME_MAX_LENGTH, ACCOUNT_MESSAGES.nameTooLong);
+  .max(ACCOUNT_NAME_MAX_LENGTH, ACCOUNT_MESSAGES.nameTooLong)
+  .transform(normalizeApostrophes);
 
 export const accountKindSchema = z.enum(ACCOUNT_KINDS, { error: ACCOUNT_MESSAGES.kindRequired });
 
