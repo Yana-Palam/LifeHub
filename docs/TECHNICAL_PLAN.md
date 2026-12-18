@@ -141,7 +141,7 @@ Unit-тести лежать поруч із кодом (`*.test.ts`).
 
 ### 3.3. Правила взаємодії модулів
 
-1. Модуль імпортує інший модуль **лише через його `index.ts`** (публічні сервіси й типи). Імпорт чужого `repository/` або `domain/` заборонено — перевіряється ESLint-правилом (`no-restricted-imports` / `eslint-plugin-boundaries`).
+1. Модуль імпортує інший модуль **лише через його `index.ts`** (публічні сервіси й типи). Імпорт чужого `repository/` або `domain/` заборонено — перевіряється ESLint-правилом `no-restricted-imports` (TD-5, день 27; див. «ESLint-правило меж» нижче).
 2. Кожен модуль пише лише у свої таблиці. Міжмодульний запис — через публічний сервіс власника таблиці.
 3. Операції, що зачіпають кілька модулів, виконуються в одній транзакції БД: сервіси приймають необов'язковий параметр `tx` (Prisma transaction client).
 4. Залежності між модулями односпрямовані, без циклів:
@@ -162,12 +162,21 @@ dashboard, ai ──► (читають публічні сервіси всіх
 - `food.buildShoppingNeeds()` → (P1) `pantry.getAvailable()` → `shopping.addItemsFromMealPlan(..., tx)`.
 - `travel.getTripActuals(tripId)` → `finance.sumExpensesByTrip(tripId)`.
 
-**Перевірка меж (день 14, модуль `finance`):** інші частини застосунку (сторінки `src/app`, `prisma/seed.ts`) беруть сервіси й типи лише з `index.ts`, компоненти — напряму з файлів (§4); `domain/` без I/O; кожна Server Action починається з `requireUser()`. Integration-тести свідомо імпортують `repository/` напряму (перевірка запитів і підміна для тестів збоїв). Відомі відхилення, які прибирає день 27 (TD-5, чистка `finance`). **День 15:** розбір тригерних помилок адаптера pg перенесено в `shared/db` (`isCheckViolation(error, тексти)`: SQLSTATE 23514 + текст `RAISE EXCEPTION`) — ним користуються сервіси категорій (`Category_hierarchy_check`) і транзакцій (`Transaction_category_kind_check`); `services/categories.ts` більше не імпортує `Prisma`. Залишаються:
-- `services/seed-starter-categories.ts` пише в `Category` через Prisma напряму, без `repository/` (сид отримує власний `PrismaClient` і відкриває транзакцію з advisory lock).
+**Перевірка меж (день 14, модуль `finance`):** інші частини застосунку (сторінки `src/app`, `prisma/seed.ts`) беруть сервіси й типи лише з `index.ts`, компоненти — напряму з файлів (§4); `domain/` без I/O; кожна Server Action починається з `requireUser()`. Integration-тести свідомо імпортують `repository/` напряму (перевірка запитів і підміна для тестів збоїв). Відомі відхилення прибрав день 27 (TD-5, чистка `finance`). **День 15:** розбір тригерних помилок адаптера pg перенесено в `shared/db` (`isCheckViolation(error, тексти)`: SQLSTATE 23514 + текст `RAISE EXCEPTION`) — ним користуються сервіси категорій (`Category_hierarchy_check`) і транзакцій (`Transaction_category_kind_check`); `services/categories.ts` більше не імпортує `Prisma`. Залишалося:
+- `services/seed-starter-categories.ts` писав у `Category` через Prisma напряму, без `repository/`. **Прибрано на дні 27:** advisory lock, підрахунок і пакетні вставки — функції `repository/category-repository.ts` (`lockStarterCategorySeed`, `countCategories`, `insertTopLevelCategories`, `insertSubcategories`); сервіс лише відкриває транзакцію й збирає дані, тип кореневого клієнта — `RootDbClient` із `shared/db`.
 
 Друге відхилення (`UNEXPECTED_ERROR_MESSAGE` у `account-form.tsx`) прибрано на дні 25: тексти збоїв — у `shared/result/action-failure.ts` (§10).
 
 **Перевірка меж (день 21, після тижня 3):** нових відхилень немає. `src/shared` не імпортує модулі; `domain/` `finance` без I/O (Prisma згадано лише в коментарях); сторінки `src/app` і layout застосунку беруть з `finance` компоненти напряму (§4), сервіси й типи — з `index.ts`; компоненти `finance` не імпортують `services/` і `repository/`, лише Server Actions; усі 18 Server Actions (рахунки 5, категорії 5, транзакції 5 мутацій + 3 завантаження) починаються з `requireUser()`; грошових обчислень через `parseFloat` / `Number()` немає (AC-F9). Обидва відхилення вище — без змін, день 27.
+
+**ESLint-правило меж (день 27, TD-5):** вбудоване `no-restricted-imports` з шаблонами `regex` у `eslint.config.mjs`, без плагінів; порушення — помилка `lint`:
+- `src/modules/**` — інший модуль лише через `@/modules/<модуль>` (`index.ts`); глибокі шляхи `@/modules/<модуль>/…` заборонені й для свого модуля (свої файли — відносним шляхом), як і відносні шляхи `../../…`, що виходять за межі модуля (тож шари модуля — без вкладених папок, або правило треба розширити); файли в корені модуля (`index.ts`) не імпортують `../…` взагалі;
+- `src/modules/*/{services,actions,schemas,components,domain}` і файли в корені модуля — без `@/generated/*` і `@prisma/*`: Prisma лише в `repository/` (тип клієнта — `Tx` / `DbClient` / `RootDbClient` із `shared/db`);
+- `src/modules/*/domain/**` — без I/O: `@/shared/db`, `@/shared/auth`, `@/shared/ui`, `@/shared/hooks`, `next`, `react`, `server-only`, вбудовані модулі Node (`node:*` і без префікса — `fs`, `fs/promises`, `path`, `crypto`…, список із `builtinModules`) і свої `..` / `../index`, `../repository`, `../services`, `../actions`, `../components`. Публічний `index.ts` іншого модуля domain імпортувати може (`dashboard/domain` бере чисту `assignCategoryColors` з `finance`): `db` створюється ліниво, тож імпорт I/O не виконує;
+- `src/app/**`, файли в корені `src/` (`proxy.ts`), `prisma/**` — модуль через `index.ts`, напряму лише `components/` (§4), аліасом чи відносним шляхом (`../modules/…`, `./modules/…`, `../src/modules/…`), без `..` після назви модуля;
+- `src/shared/**` — без `@/modules` і `@/app` (зокрема відносними шляхами).
+
+Не перевіряється: `tests/` (integration-тести свідомо імпортують `repository/` і `actions/`), `vi.mock("…")` і динамічний `import()`, імпорт власного `@/modules/<модуль>` зсередини того самого модуля (ризик циклу — тримає рев'ю; для цього потрібен окремий блок на кожен модуль). Правило 2 (запис лише у свої таблиці) лінтер не бачить — його тримає рев'ю. На дні 27 правило знайшло одне порушення — сид категорій (прибрано вище); інших імпортів через межі не було.
 
 **Модуль `dashboard` (день 23; день 24 — витрати за категоріями):** `domain/` (чисті функції), `services/` (лише читання), `components/` (серверні; єдиний клієнтський — кільце Recharts), `index.ts` без React. Фінанси читає тільки через `@/modules/finance` (сервіси й типи з `index.ts`); власних таблиць і Server Actions не має. Сторінка `src/app/(app)/page.tsx` збирає віджети й передає `NewTransactionPanel` з `finance` у слот `NewOperationDrawer`, як `/finance`. Після змін операцій і рахунків Server Actions `finance` оновлюють і `/` (`revalidatePath`).
 
@@ -315,6 +324,7 @@ Prisma не описує CHECK-обмеження, тому вони додаю�
 ## 9. Financial Data Handling
 
 ### 9.1. Гроші
+Рішення й альтернативи — [ADR 0004](decisions/0004-money-in-kopecks.md).
 - Тип у коді — `Kopecks` (branded `number`, безпечне ціле); `toKopecks(n)` перевіряє значення (`RangeError` для дробового/NaN/поза безпечним діапазоном). Модуль `shared/money`:
   - `parseUah("1 234,56") → { ok: true, value: 123456 }` — розбір рядка без `parseFloat`: ціла й дробова частини окремо, кома або крапка, максимум 2 знаки, будь-які пробіли (зокрема нерозривні) ігноруються, `₴` у кінці допускається. Помилка — `{ ok: false, code, message }` з українським повідомленням (`empty`, `invalid`, `too_many_decimals`, `negative`, `out_of_range`). Модуль суми ≤ 10 000 000 ₴ (`MAX_AMOUNT_KOPECKS`). Від'ємні (мінус `-` або `−`) — лише з опцією `allowNegative` (початковий баланс рахунку); нуль приймається, правило «> 0» (BR-12) перевіряють схеми модулів.
   - `formatUah(123456) → "1 234,56 ₴"` через `Intl.NumberFormat('uk-UA')` для цілих гривень; пробіли нерозривні, завжди 2 знаки копійок, від'ємні — з типографським мінусом `−` (U+2212).
@@ -457,7 +467,7 @@ Prisma не описує CHECK-обмеження, тому вони додаю�
 | TD-2 | Хостинг: Vercel + Neon чи VPS + Docker | Vercel + Neon (EU) | До тижня 15 |
 | TD-3 | Сховище файлів (фото рецептів, документи подорожей) | Vercel Blob або S3-сумісне; локально — диск | Тиждень 9, день 62 |
 | TD-4 | Service Worker: Serwist чи власний | Serwist | Тиждень 16 |
-| TD-5 | Межі модулів: `eslint-plugin-boundaries` чи `no-restricted-imports` | `no-restricted-imports` (простіше) | Тиждень 4 |
+| TD-5 | Межі модулів: `eslint-plugin-boundaries` чи `no-restricted-imports` | **Вирішено:** вбудоване `no-restricted-imports` з `regex`-шаблонами, без нової залежності (§3.3, «ESLint-правило меж») | ✅ День 27 |
 | TD-6 | Моніторинг помилок у продакшні (Sentry тощо) | Без зовнішнього сервісу, лише логи хостингу | Тиждень 16 |
 | TD-7 | Формат зберігання інструкції рецепта (простий текст чи список кроків) | Масив кроків (текст) | Тиждень 9 |
 | TD-8 | Staging-середовище | Не потрібне для одного користувача; preview-деплої Vercel | Тиждень 15 |

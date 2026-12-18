@@ -137,6 +137,18 @@ describe("createCategory", () => {
     await expectError(create("транспорт"), ConflictError);
   });
 
+  it("апостроф у назві зберігається як ʼ: «Здоров'я» — дубль стартової «Здоровʼя» (PRODUCT Q15)", async () => {
+    await seedStarterCategories(db);
+    await expectError(create("Здоров'я"), ConflictError);
+    await expectError(create("Здоров’я"), ConflictError);
+    const sport = await create("Спорт");
+    await expectError(renameCategory(sport.id, { name: "здоров'я" }), ConflictError);
+    const created = await create("Обʼєднання'");
+    expect(created.name).toBe("Обʼєднанняʼ");
+    const renamed = await renameCategory(sport.id, { name: "Спорт і м’ячі" });
+    expect(renamed.name).toBe("Спорт і мʼячі");
+  });
+
   it("та сама назва дозволена: інший тип, інший батько, поруч з архівною", async () => {
     const transport = await create("Транспорт");
     const fun = await create("Розваги");

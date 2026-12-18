@@ -139,6 +139,17 @@ describe("createAccount", () => {
     expect(await listAccounts()).toHaveLength(1);
   });
 
+  it("апостроф у назві зберігається як ʼ; назва з іншим знаком апострофа — дубль (PRODUCT Q15)", async () => {
+    const account = await createAccount(input({ name: "Об'єднаний" }));
+    expect(account.name).toBe("Обʼєднаний");
+    expect((await getAccount(account.id)).name).toBe("Обʼєднаний");
+    await expectError(createAccount(input({ name: "Об’єднаний" })), ConflictError);
+    const other = await createAccount(input({ name: "Картка" }));
+    await expectError(updateAccount(other.id, input({ name: "Обʼєднаний" })), ConflictError);
+    const renamed = await updateAccount(other.id, input({ name: "Картка дружини'" }));
+    expect(renamed.name).toBe("Картка дружиниʼ");
+  });
+
   it("назва архівного рахунку не заважає створити новий", async () => {
     const old = await createAccount(input({ name: "Готівка" }));
     await archiveAccount(old.id);

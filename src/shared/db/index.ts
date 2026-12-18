@@ -17,6 +17,12 @@ export type Tx = Prisma.TransactionClient;
 /** `db` або `tx` — те, з чим працюють репозиторії. */
 export type DbClient = PrismaClient | Tx;
 
+/**
+ * Кореневий клієнт (не `tx`), який сам відкриває транзакції — для функцій на кшталт сиду, що
+ * отримують власний клієнт. Сервіси модулів беруть тип звідси, а не з `@/generated/prisma`.
+ */
+export type RootDbClient = PrismaClient;
+
 function createPrismaClient(): PrismaClient {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) {
